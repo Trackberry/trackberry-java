@@ -59,14 +59,21 @@ class PrismSmokeTest {
   @Test
   void listAllShipments() {
     ShipmentsApi.APIListShipmentsRequest.Builder request = ShipmentsApi.APIListShipmentsRequest.newBuilder().limit(10);
-    int count = 0;
-    for (Shipment shipment : trackberry.listAll(
+    Iterable<Shipment> all = trackberry.listAll(
         cursor -> trackberry.shipments().listShipments(request.startingAfter(cursor).build()),
-        ShipmentList::getData, ShipmentList::getHasMore)) {
-      assertNotNull(shipment.getId());
-      if (++count > 100) break; // the mock always answers the same page
+        ShipmentList::getData, ShipmentList::getHasMore);
+    // The mock answers the same example page every time, with has_more true: read the first page
+    // only, then check the walk refuses to fetch it again instead of looping.
+    java.util.Iterator<Shipment> shipments = all.iterator();
+    assertNotNull(shipments.next().getId());
+    while (true) {
+      try {
+        if (!shipments.hasNext()) break;
+      } catch (IllegalStateException expected) {
+        break;
+      }
+      assertNotNull(shipments.next().getId());
     }
-    assertTrue(count > 0);
   }
 
   @Test
