@@ -1,0 +1,88 @@
+name: CI
+
+# Build, unit tests, javadoc and sources jars, and the smoke test against a
+# Prism mock of openapi/openapi.json (ci/prism), on every pull request and on
+# main. Also checks that src/main/java/com/trackberry/client is what
+# bin/regenerate makes from openapi/openapi.json, so nobody edits it by hand.
+# No Docker: the internal-runner has none.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  MAVEN_VERSION: 3.9.11
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: [self-hosted, internal-runner]
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # The self-hosted runner persists between jobs: Maven and the generator jar
+      # go in the job's own temp directory (the Maven repository stays on the runner).
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Maven
+        run: |
+          curl -sSfL "https://archive.apache.org/dist/maven/maven-3/$MAVEN_VERSION/binaries/apache-maven-$MAVEN_VERSION-bin.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-$MAVEN_VERSION/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Generated code is up to date
+        env:
+          SDK_CACHE: ${{ runner.temp }}/sdk-cache
+        run: |
+          bin/regenerate
+          git add -A src/main/java/com/trackberry/client
+          if ! git diff --cached --quiet -- src/main/java/com/trackberry/client; then
+            git diff --cached --stat -- src/main/java/com/trackberry/client | tail -20
+            echo "::error::src/main/java/com/trackberry/client differs from what bin/regenerate makes. Run bin/regenerate and commit; never edit it by hand."
+            exit 1
+          fi
+
+      # The spec's own examples, served on a free local port.
+      - name: Start the mock server
+        run: |
+          npm ci --prefix ci/prism --ignore-scripts --no-audit --no-fund
+          port="$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')"
+          nohup ci/prism/node_modules/.bin/prism mock --host 127.0.0.1 --port "$port" openapi/openapi.json > "$RUNNER_TEMP/prism.log" 2>&1 &
+          echo "PRISM_PID=$!" >> "$GITHUB_ENV"
+          echo "TRACKBERRY_PRISM_URL=http://127.0.0.1:$port" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$port/" && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/prism.log"; exit 1
+
+      # -P release builds the sources and javadoc jars Maven Central needs, without signing.
+      - name: Build, test and smoke test
+        run: mvn -B -ntp -P release -Dgpg.skip=true verify
+
+      - name: Smoke test ran
+        run: |
+          grep -q 'skipped="0"' target/surefire-reports/TEST-com.trackberry.PrismSmokeTest.xml
+
+      - name: Stop the mock server
+        if: always()
+        run: |
+          [ -n "${PRISM_PID:-}" ] || exit 0
+          tail -n 40 "$RUNNER_TEMP/prism.log" || true
+          kill "$PRISM_PID" 2> /dev/null || true

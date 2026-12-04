@@ -1,0 +1,216 @@
+# Trackberry Java SDK
+
+The official Java client for the [Trackberry API](https://trackberry.com/learn/docs/guides/api): shipments, documents, ERP exports, webhooks and the rest of the REST API, with retries, idempotency keys, typed errors, pagination and webhook verification built in.
+
+Java 17 or later. The client is generated from the API's OpenAPI document; a thin hand-written layer (`com.trackberry`) adds the parts a generator cannot.
+
+## Install
+
+Maven:
+
+```xml
+<dependency>
+  <groupId>com.trackberry</groupId>
+  <artifactId>trackberry-java</artifactId>
+  <version>2026.12.4.1</version>
+</dependency>
+```
+
+Gradle:
+
+```kotlin
+implementation("com.trackberry:trackberry-java:2026.12.4.1")
+```
+
+Releases are versioned by date (`YYYY.M.D.N`). See [CHANGELOG.md](CHANGELOG.md) for the API version each release pins.
+
+## Quick start
+
+Create an API token in Trackberry under Settings, API & webhooks. A "Read and write" token is needed for anything that is not a read.
+
+```java
+import com.trackberry.Trackberry;
+import com.trackberry.client.api.ShipmentActionsApi;
+import com.trackberry.client.api.ShipmentsApi;
+import com.trackberry.client.model.*;
+import java.util.List;
+
+Trackberry trackberry = Trackberry.builder()
+    .token(System.getenv("TRACKBERRY_API_TOKEN"))   // or Trackberry.fromEnvironment()
+    .build();
+```
+
+Build one client and share it: it is thread-safe.
+
+### List the shipments ready for your ERP
+
+`listAll` walks every page for you, passing the last id as `starting_after` while `has_more` is true:
+
+```java
+ShipmentsApi.APIListShipmentsRequest.Builder request = ShipmentsApi.APIListShipmentsRequest.newBuilder()
+    .erpStatus(List.of("ready", "changed_since_export"))
+    .updatedAfter("2026-12-01T00:00:00Z");
+
+for (Shipment shipment : trackberry.listAll(
+    cursor -> trackberry.shipments().listShipments(request.startingAfter(cursor).build()),
+    ShipmentList::getData,
+    ShipmentList::getHasMore)) {
+  System.out.println(shipment.getId() + " " + shipment.getErpStatus());
+}
+```
+
+The same pattern works for every list that takes `starting_after` (`listCompanies`, `listAlerts`, `listProducts`, ...). `Pages.streamAll` gives a `Stream` instead.
+
+### Read a consignment
+
+Each row of a consignment is a pallet line (`ErpConsignmentLine`) or, in the grouped view, a group of identical lines (`ErpConsignmentGroup`):
+
+```java
+ErpConsignment consignment = trackberry.shipments().getErpConsignment(
+    ShipmentsApi.APIGetErpConsignmentRequest.newBuilder().shipmentId("shp_812").build());
+
+for (ErpConsignmentLinesInner row : consignment.getLines()) {
+  if (row.getActualInstance() instanceof ErpConsignmentLine line) {
+    System.out.println(line.getContainerNumber() + " " + line.getArticleCode());
+  } else if (row.getActualInstance() instanceof ErpConsignmentGroup group) {
+    System.out.println(group.getArticleCode() + " x " + group.getPalletCount());
+  }
+}
+```
+
+### Record an export
+
+Send back the `figures_version` you imported, so Trackberry can tell you when the figures change afterwards:
+
+```java
+ErpExport export = trackberry.shipmentActions().recordErpExport(
+    ShipmentActionsApi.APIRecordErpExportRequest.newBuilder()
+        .shipmentId("shp_812")
+        .recordErpExportRequest(new RecordErpExportRequest()
+            .figuresVersion(consignment.getFiguresVersion())
+            .erpReference("PO-2026-0412"))
+        .build());
+```
+
+Every API section has an accessor named after it: `shipments()`, `shipmentActions()`, `documents()`, `companies()`, `alertsAndChecks()`, `webhooks()`, and so on. Method names are the operation ids of the [API reference](https://trackberry.com/learn/docs/guides/api) in camelCase (`list_shipments` is `listShipments`). Each method has a request-object form (shown above), a form with positional arguments, and a `...WithHttpInfo` variant that also returns the status and headers.
+
+## Errors
+
+Every answer outside 2xx throws a `TrackberryException` (unchecked), typed by the error's `type`:
+
+| Exception | When |
+| --- | --- |
+| `AuthenticationException` | 401: missing, malformed or revoked token |
+| `PermissionException` | 403: for example a read-only token on a write |
+| `NotFoundException` | 404 |
+| `InvalidRequestException` | 400, 409, 422: a bad parameter or a state that forbids the request |
+| `RateLimitException` | 429, still so after the retries |
+| `ApiConnectionException` | no answer at all after the retries |
+
+```java
+try {
+  trackberry.shipments().getShipment(ShipmentsApi.APIGetShipmentRequest.newBuilder().id("shp_999").build());
+} catch (NotFoundException e) {
+  System.out.println(e.getCode());       // "resource_missing": branch on this
+  System.out.println(e.getMessage());    // for people
+  System.out.println(e.getParam());      // the parameter at fault, or null
+  System.out.println(e.getRequestId());  // X-Request-Id: quote it to support
+} catch (TrackberryException e) {
+  System.out.println(e.getStatusCode() + " " + e.getCode());
+}
+```
+
+`getCode()` is a string, so a code added to the API after your release still reads. The generated methods also declare the checked `ApiException`, which is thrown only when an answer cannot be read.
+
+## Retries and idempotency
+
+The client retries on 429, 502, 503, 504, on connection failures, and on a 409 `idempotency_key_in_progress` (the first request with that key is still running). It waits for `Retry-After` when the answer has one, and otherwise backs off exponentially with full jitter (up to 0.5 s, 1 s, 2 s, capped at 30 s). Three retries by default:
+
+```java
+Trackberry trackberry = Trackberry.builder()
+    .token("tb_...")
+    .maxRetries(5)                           // 0 turns retries off
+    .maxRetryAfter(Duration.ofSeconds(120))  // a longer Retry-After is thrown, not waited for
+    .build();
+```
+
+A read is always retried. A write is retried only when it carries an `Idempotency-Key`, so it can never happen twice. The client gives every write a random UUID key and keeps it across that write's retries. To make a write safe to repeat across restarts of your program, pass your own key:
+
+```java
+trackberry.shipmentActions().recordErpExport(request, Map.of("Idempotency-Key", "export-shp_812-fv_3"));
+```
+
+A repeat of a key within 24 hours gets the first answer again. `Idempotency.isReplayed(response)` and `Idempotency.originalRequestId(response)` read that from a `...WithHttpInfo` response. The same key with a different request is an `InvalidRequestException` with code `idempotency_key_reused`; a first answer too large to keep is `idempotency_response_too_large`, with the object in `getLocation()`.
+
+`track_shipment`, `upload_document` and `simulate_shipment_event` handle their key themselves (shared by your organization's tokens), so they get no automatic key and are retried only when you pass one.
+
+## API version
+
+The client sends `Trackberry-Version: 2026-10-01` (`Trackberry.API_VERSION`), the version this release was generated from, so answers keep the shape these classes expect even after your organization's pinned version moves. To use another version:
+
+```java
+Trackberry.builder().token("tb_...").apiVersion("2026-10-01").build();   // per client
+Trackberry.builder().token("tb_...").apiVersion(null).build();           // the organization's pin
+```
+
+The generated methods' `trackberryVersion` argument overrides it for one call.
+
+## Webhooks
+
+`Webhook.verify` checks a delivery's signature (the [Standard Webhooks](https://www.standardwebhooks.com) scheme) and timestamp, and returns the event. Pass the body exactly as received:
+
+```java
+import com.trackberry.webhooks.Webhook;
+import com.trackberry.webhooks.WebhookEvent;
+import com.trackberry.webhooks.WebhookVerificationException;
+
+try {
+  WebhookEvent event = Webhook.verify(rawBody, headers, System.getenv("TRACKBERRY_WEBHOOK_SECRET"));
+  if (event.getType().equals("shipment.erp_ready")) {
+    ShipmentErpReadyRequest ready = event.as(ShipmentErpReadyRequest.class);
+    System.out.println(ready.getData().getObject().getId());
+  }
+} catch (WebhookVerificationException e) {
+  // answer 400 and ignore the request
+}
+```
+
+`headers` is a `Map<String, String>` of the request's headers (names are matched ignoring case). Deliveries older or newer than 5 minutes are refused; pass a `Duration` as a fourth argument to change that. `event.typed()` returns the generated model of the event's type, or empty for a type added to the API after your release (read it with `event.getJson()`). Use `event.getId()` to drop duplicates: retries keep the same id.
+
+## Sandbox
+
+An ERP sandbox organization holds seeded test data and never reaches outside Trackberry. `trackberry.isSandbox()` says whether the token belongs to one (it asks the API once, then remembers). Webhook events from a sandbox have `livemode: false` (`event.isSandbox()`), and their deliveries carry the header `Trackberry-Sandbox: true`.
+
+## Configuration
+
+```java
+Trackberry.builder()
+    .token("tb_...")
+    .baseUrl("https://trackberry.com/api/v1")
+    .connectTimeout(Duration.ofSeconds(10))
+    .readTimeout(Duration.ofSeconds(80))
+    .httpClient(HttpClient.newBuilder().proxy(ProxySelector.of(proxy)).build())  // a proxy or custom TLS
+    .build();
+```
+
+Requests carry `User-Agent: trackberry-java/<version>`. The token is never logged or included in `toString()`.
+
+## Development
+
+The code under `src/main/java/com/trackberry/client` is generated: never edit it by hand. To regenerate it from `openapi/openapi.json` with the openapi-generator version pinned in `generator/pom.xml` and the options in `generator/java.yaml`:
+
+```bash
+bin/regenerate
+```
+
+Build and test with Maven (`mvn verify`). The smoke test runs against a [Prism](https://github.com/stoplightio/prism) mock of the spec when `TRACKBERRY_PRISM_URL` is set:
+
+```bash
+npm ci --prefix ci/prism
+ci/prism/node_modules/.bin/prism mock --port 4010 openapi/openapi.json &
+TRACKBERRY_PRISM_URL=http://127.0.0.1:4010 mvn verify
+```
+
+## License
+
+[MIT](LICENSE)

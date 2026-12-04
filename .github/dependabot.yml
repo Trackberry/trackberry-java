@@ -1,0 +1,42 @@
+version: 2
+updates:
+  # The openapi-generator version bin/regenerate uses. Its pull request must run
+  # bin/regenerate and commit the result (CI fails until it does), and the diff
+  # shows what the new generator changes.
+  - package-ecosystem: maven
+    directory: /generator
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(generator)"
+
+  # Runtime, test and build plugin dependencies.
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      jackson:
+        patterns:
+          - "com.fasterxml.jackson*"
+      maven-plugins:
+        patterns:
+          - "org.apache.maven.plugins:*"
+          - "org.sonatype.central:*"
+
+  # The Prism mock the smoke test runs against.
+  - package-ecosystem: npm
+    directory: /ci/prism
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(prism)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
