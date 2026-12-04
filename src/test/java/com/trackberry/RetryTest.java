@@ -4,6 +4,7 @@ import static com.trackberry.StubServer.drop;
 import static com.trackberry.StubServer.error;
 import static com.trackberry.StubServer.json;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -132,6 +133,44 @@ class RetryTest {
 
     recordExport();
     assertEquals(2, server.requests.size());
+    assertEquals(server.request(0).header("Idempotency-Key"), server.request(1).header("Idempotency-Key"));
+    assertEquals(List.of(Duration.ofMillis(250)), sleeps);
+  }
+
+  @Test
+  void aRetryAfterDateIsHonouredAndOneEqualToTheMaximumIsWaited() throws Exception {
+    String inAMinute = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(
+        java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(30));
+    server.answer(
+        error(503, "api_error", "busy", "Busy").header("Retry-After", inAMinute),
+        error(429, "rate_limit_error", "rate_limited", "Slow down").header("Retry-After", "60"),
+        json(200, SHIPMENT));
+
+    getShipment();
+    assertEquals(3, server.requests.size());
+    assertTrue(sleeps.get(0).compareTo(Duration.ofSeconds(25)) > 0, "waited " + sleeps.get(0));
+    assertEquals(Duration.ofSeconds(60), sleeps.get(1));
+  }
+
+  @Test
+  void aGetFollowsARedirectWithoutTakingTheTokenOffTheApi() throws Exception {
+    try (StubServer storage = new StubServer()) {
+      storage.answer(StubServer.json(200, "PK-zip-bytes"));
+      server.answer(StubServer.json(302, "").header("Location", storage.baseUrl() + "/signed/pack.zip?sig=abc"));
+
+      File zip = trackberry.emailsAndClaimPacks().downloadClaimPack(
+          com.trackberry.client.api.EmailsAndClaimPacksApi.APIDownloadClaimPackRequest.newBuilder()
+              .claimPackId("cp_1").build());
+
+      assertEquals("PK-zip-bytes", Files.readString(zip.toPath()));
+      assertEquals("Bearer tb_test_token", server.request(0).header("Authorization"));
+      StubServer.Recorded signed = storage.request(0);
+      assertEquals("/api/v1/signed/pack.zip", signed.path);
+      assertEquals("sig=abc", signed.query);
+      assertEquals(null, signed.header("Authorization"));
+      assertEquals(null, signed.header("Trackberry-Version"));
+      assertTrue(sleeps.isEmpty());
+    }
   }
 
   @Test
@@ -177,10 +216,15 @@ class RetryTest {
     server.answer(drop(), json(200, SHIPMENT));
     assertEquals("shp_1", getShipment().getId());
 
+
     server.requests.clear();
+    sleeps.clear();
     for (int i = 0; i < 100; i++) server.answer(drop());
     ApiConnectionException e = assertThrows(ApiConnectionException.class, this::getShipment);
     assertEquals(0, e.getStatusCode());
+    assertFalse(e.getMessage().contains("tb_test_token"));
+    // The SDK's own three retries (the JDK may also retry a dropped GET once by itself).
+    assertEquals(3, sleeps.size());
     assertTrue(server.requests.size() >= 4 && server.requests.size() < 100, "requests: " + server.requests.size());
   }
 }

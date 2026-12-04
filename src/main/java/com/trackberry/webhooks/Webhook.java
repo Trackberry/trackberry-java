@@ -8,6 +8,7 @@ import java.security.InvalidKeyException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -61,15 +62,32 @@ public final class Webhook {
     return verify(payload, headers, secret, tolerance, Clock.systemUTC());
   }
 
+  /** Verifies the raw body bytes, with the default tolerance of 5 minutes. */
+  public static WebhookEvent verify(byte[] payload, Map<String, String> headers, String secret) {
+    return verify(payload, headers, secret, DEFAULT_TOLERANCE);
+  }
+
+  /** Verifies the raw body bytes: safest, since no charset decoding can change them. */
+  public static WebhookEvent verify(
+      byte[] payload, Map<String, String> headers, String secret, Duration tolerance) {
+    return verify(payload, headers, secret, tolerance, Clock.systemUTC());
+  }
+
   static WebhookEvent verify(
       String payload, Map<String, String> headers, String secret, Duration tolerance, Clock clock) {
+    Objects.requireNonNull(payload, "payload");
+    return verify(payload.getBytes(StandardCharsets.UTF_8), headers, secret, tolerance, clock);
+  }
+
+  static WebhookEvent verify(
+      byte[] payload, Map<String, String> headers, String secret, Duration tolerance, Clock clock) {
     Objects.requireNonNull(payload, "payload");
     Objects.requireNonNull(headers, "headers");
     String id = header(headers, "webhook-id");
     String timestamp = header(headers, "webhook-timestamp");
     String signatures = header(headers, "webhook-signature");
     verifySignature(payload, id, timestamp, signatures, secret, tolerance, clock);
-    return parse(payload);
+    return parse(new String(payload, StandardCharsets.UTF_8));
   }
 
   /**
@@ -79,11 +97,13 @@ public final class Webhook {
    */
   public static void verifySignature(
       String payload, String id, String timestamp, String signatures, String secret, Duration tolerance) {
-    verifySignature(payload, id, timestamp, signatures, secret, tolerance, Clock.systemUTC());
+    Objects.requireNonNull(payload, "payload");
+    verifySignature(
+        payload.getBytes(StandardCharsets.UTF_8), id, timestamp, signatures, secret, tolerance, Clock.systemUTC());
   }
 
   static void verifySignature(
-      String payload,
+      byte[] payload,
       String id,
       String timestamp,
       String signatures,
@@ -105,9 +125,14 @@ public final class Webhook {
     } catch (NumberFormatException e) {
       throw new WebhookVerificationException("webhook-timestamp is not a number of seconds");
     }
-    Instant sent = Instant.ofEpochSecond(seconds);
-    Duration skew = Duration.between(sent, clock.instant()).abs();
-    if (skew.compareTo(tolerance) > 0) {
+    boolean inTolerance;
+    try {
+      Duration skew = Duration.between(Instant.ofEpochSecond(seconds), clock.instant()).abs();
+      inTolerance = skew.compareTo(tolerance) <= 0;
+    } catch (DateTimeException | ArithmeticException outOfRange) {
+      inTolerance = false;
+    }
+    if (!inTolerance) {
       throw new WebhookVerificationException("webhook-timestamp is outside the tolerance of " + tolerance);
     }
 
@@ -127,7 +152,13 @@ public final class Webhook {
    * webhook-signature}. Useful to sign a delivery in a test.
    */
   public static String signature(String secret, String id, String timestamp, String payload) {
+    return signature(secret, id, timestamp, payload.getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** {@link #signature(String, String, String, String)} over the raw body bytes. */
+  public static String signature(String secret, String id, String timestamp, byte[] payload) {
     Objects.requireNonNull(secret, "secret");
+    Objects.requireNonNull(payload, "payload");
     String encoded = secret.startsWith(SECRET_PREFIX) ? secret.substring(SECRET_PREFIX.length()) : secret;
     byte[] key;
     try {
@@ -139,7 +170,8 @@ public final class Webhook {
     try {
       Mac mac = Mac.getInstance("HmacSHA256");
       mac.init(new SecretKeySpec(key, "HmacSHA256"));
-      byte[] digest = mac.doFinal((id + "." + timestamp + "." + payload).getBytes(StandardCharsets.UTF_8));
+      mac.update((id + "." + timestamp + ".").getBytes(StandardCharsets.UTF_8));
+      byte[] digest = mac.doFinal(payload);
       return "v1," + Base64.getEncoder().encodeToString(digest);
     } catch (NoSuchAlgorithmException | InvalidKeyException e) {
       throw new IllegalStateException("HmacSHA256 is not available", e);

@@ -175,7 +175,7 @@ try {
 }
 ```
 
-`headers` is a `Map<String, String>` of the request's headers (names are matched ignoring case). Deliveries older or newer than 5 minutes are refused; pass a `Duration` as a fourth argument to change that. `event.typed()` returns the generated model of the event's type, or empty for a type added to the API after your release (read it with `event.getJson()`). Use `event.getId()` to drop duplicates: retries keep the same id.
+`rawBody` is the body as a `String` or, safest, as the `byte[]` you received. `headers` is a `Map<String, String>` of the request's headers (names are matched ignoring case). Deliveries older or newer than 5 minutes are refused; pass a `Duration` as a fourth argument to change that. `event.typed()` returns the generated model of the event's type, or empty for a type added to the API after your release (read it with `event.getJson()`). Use `event.getId()` to drop duplicates: retries keep the same id.
 
 ## Sandbox
 

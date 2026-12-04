@@ -46,14 +46,14 @@ jobs:
           echo "version=$((10#$year)).$((10#$month)).$((10#$day)).$((10#$n))" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.release.tag_name }}
 
       # Writes ~/.m2/settings.xml with server "central" reading the token from the
       # environment, and imports the signing key.
       - name: Set up Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '17'

@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Flow;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleSupplier;
@@ -49,6 +49,8 @@ import javax.net.ssl.SSLSession;
  *       failures, waiting {@code Retry-After} when the answer has it, else exponential backoff with
  *       full jitter (0.5 s, 1 s, 2 s, ... capped at 30 s). A GET always retries; a write only when
  *       it carries an {@code Idempotency-Key};
+ *   <li>follows redirects of a GET ({@code download_claim_pack} answers with one to a signed
+ *       storage link), sending none of the API's headers off the API's origin;
  *   <li>throws a {@link TrackberryException} for every answer outside 2xx, and an {@link
  *       ApiConnectionException} when no answer came. Both are unchecked, so they pass through the
  *       generated methods as they are.
@@ -68,6 +70,15 @@ public final class RetryingHttpClient extends HttpClient {
   static final Duration MAX_DELAY = Duration.ofSeconds(30);
   private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
   private static final Set<Integer> RETRY_STATUSES = Set.of(429, 502, 503, 504);
+  private static final Set<Integer> REDIRECT_STATUSES = Set.of(301, 302, 303, 307, 308);
+  private static final int MAX_REDIRECTS = 5;
+  private static final Executor ASYNC =
+      Executors.newCachedThreadPool(
+          runnable -> {
+            Thread thread = new Thread(runnable, "trackberry-async");
+            thread.setDaemon(true);
+            return thread;
+          });
   private static final Pattern IN_PROGRESS =
       Pattern.compile("\"code\"\\s*:\\s*\"idempotency_key_in_progress\"");
   // The operations that keep their own Idempotency-Key handling (docs/sdk.md): no automatic key.
@@ -182,10 +193,16 @@ public final class RetryingHttpClient extends HttpClient {
   @Override
   public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
       throws IOException, InterruptedException {
-    HttpRequest prepared = prepare(request);
     boolean retryable =
-        SAFE_METHODS.contains(prepared.method().toUpperCase(Locale.ROOT))
-            || prepared.headers().firstValue("Idempotency-Key").isPresent();
+        SAFE_METHODS.contains(request.method().toUpperCase(Locale.ROOT))
+            || request.headers().firstValue("Idempotency-Key").isPresent()
+            || needsKey(request);
+    HttpRequest prepared;
+    try {
+      prepared = prepare(request, retryable && maxRetries > 0);
+    } catch (IOException e) {
+      throw new ApiConnectionException("Could not read the request body: " + e.getMessage(), e);
+    }
     HttpResponse.BodyHandler<Object> keepErrors =
         info ->
             info.statusCode() / 100 == 2
@@ -193,6 +210,7 @@ public final class RetryingHttpClient extends HttpClient {
                 : HttpResponse.BodySubscribers.mapping(
                     HttpResponse.BodySubscribers.ofByteArray(), body -> (Object) body);
 
+    int redirects = 0;
     for (int attempt = 0; ; attempt++) {
       boolean canRetry = retryable && attempt < maxRetries;
       HttpResponse<Object> response;
@@ -202,7 +220,8 @@ public final class RetryingHttpClient extends HttpClient {
         if (!canRetry) {
           throw new ApiConnectionException(
               "No answer from " + prepared.method() + " " + prepared.uri().getPath()
-                  + " after " + (attempt + 1) + " attempt(s): " + e,
+                  + " after " + (attempt + 1) + " attempt(s): " + e.getClass().getSimpleName()
+                  + (e.getMessage() == null ? "" : ": " + e.getMessage()),
               e);
         }
         sleeper.sleep(backoff(attempt));
@@ -212,6 +231,15 @@ public final class RetryingHttpClient extends HttpClient {
       int status = response.statusCode();
       if (status / 100 == 2) {
         return new TypedResponse<>(response);
+      }
+      Optional<String> location = response.headers().firstValue("Location");
+      if (REDIRECT_STATUSES.contains(status) && location.isPresent()
+          && "GET".equalsIgnoreCase(prepared.method()) && redirects < MAX_REDIRECTS) {
+        // download_claim_pack answers with a redirect to a signed storage link.
+        prepared = redirect(prepared, prepared.uri().resolve(location.get()));
+        redirects++;
+        attempt--; // a redirect is not a retry
+        continue;
       }
       byte[] body = (byte[]) response.body();
       if (canRetry && shouldRetry(status, body)) {
@@ -223,6 +251,22 @@ public final class RetryingHttpClient extends HttpClient {
       }
       throw TrackberryException.fromResponse(status, response.headers(), body);
     }
+  }
+
+  /**
+   * The request a redirect leads to: a GET of the new location. Off the API's own origin (a signed
+   * storage link) it carries none of the API's headers, the token least of all.
+   */
+  static HttpRequest redirect(HttpRequest from, URI to) {
+    boolean sameOrigin =
+        Objects.equals(from.uri().getScheme(), to.getScheme())
+            && Objects.equals(from.uri().getRawAuthority(), to.getRawAuthority());
+    Set<String> apiHeaders = Set.of("authorization", "trackberry-version", "idempotency-key");
+    return HttpRequest.newBuilder(
+            from, (name, value) -> sameOrigin || !apiHeaders.contains(name.toLowerCase(Locale.ROOT)))
+        .uri(to)
+        .GET()
+        .build();
   }
 
   private static boolean shouldRetry(int status, byte[] body) {
@@ -239,6 +283,18 @@ public final class RetryingHttpClient extends HttpClient {
   }
 
   HttpRequest prepare(HttpRequest request) throws IOException, InterruptedException {
+    return prepare(request, true);
+  }
+
+  private boolean needsKey(HttpRequest request) {
+    String method = request.method().toUpperCase(Locale.ROOT);
+    return !SAFE_METHODS.contains(method)
+        && request.headers().firstValue("Idempotency-Key").isEmpty()
+        && !keepsOwnKeyHandling(method, request.uri());
+  }
+
+  /** Adds the client's headers; with {@code buffer}, reads the body once so a retry can resend it. */
+  HttpRequest prepare(HttpRequest request, boolean buffer) throws IOException, InterruptedException {
     HttpRequest.Builder builder = HttpRequest.newBuilder(request, (name, value) -> true);
     HttpHeaders headers = request.headers();
     if (authorization != null && headers.firstValue("Authorization").isEmpty()) {
@@ -250,14 +306,11 @@ public final class RetryingHttpClient extends HttpClient {
     if (userAgent != null && headers.firstValue("User-Agent").isEmpty()) {
       builder.setHeader("User-Agent", userAgent);
     }
-    String method = request.method().toUpperCase(Locale.ROOT);
-    if (!SAFE_METHODS.contains(method)
-        && headers.firstValue("Idempotency-Key").isEmpty()
-        && !keepsOwnKeyHandling(method, request.uri())) {
+    if (needsKey(request)) {
       builder.setHeader("Idempotency-Key", idempotencyKeys.get());
     }
     Optional<HttpRequest.BodyPublisher> publisher = request.bodyPublisher();
-    if (publisher.isPresent() && publisher.get().contentLength() != 0) {
+    if (buffer && publisher.isPresent() && publisher.get().contentLength() != 0) {
       builder.method(request.method(), HttpRequest.BodyPublishers.ofByteArray(readAll(publisher.get())));
     }
     return builder.build();
@@ -314,7 +367,8 @@ public final class RetryingHttpClient extends HttpClient {
   @Override
   public <T> CompletableFuture<HttpResponse<T>> sendAsync(
       HttpRequest request, HttpResponse.BodyHandler<T> handler) {
-    Executor executor = delegate.executor().orElse(ForkJoinPool.commonPool());
+    // Not the delegate's executor: send() blocks while it waits, and the delegate needs its own
+    // threads to finish each response.
     return CompletableFuture.supplyAsync(
         () -> {
           try {
@@ -326,7 +380,7 @@ public final class RetryingHttpClient extends HttpClient {
             throw new CompletionException(e);
           }
         },
-        executor);
+        ASYNC);
   }
 
   @Override

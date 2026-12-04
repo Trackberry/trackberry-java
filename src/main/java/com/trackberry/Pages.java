@@ -86,6 +86,8 @@ public final class Pages {
     private Iterator<T> current = null;
     private T last = null;
     private boolean more = true;
+    private boolean fetched = false;
+    private String previous = null;
 
     PageIterator(
         PageFetcher<P> fetch, Function<P, List<T>> data, Function<P, Boolean> hasMore, Function<T, String> cursor) {
@@ -100,13 +102,19 @@ public final class Pages {
       while (current == null || !current.hasNext()) {
         if (!more) return false;
         String after = last == null ? null : cursor.apply(last);
+        if (fetched && (after == null || after.equals(previous))) {
+          // The same request again would answer the same page forever.
+          throw new IllegalStateException(
+              "The list claims more pages but the cursor did not move (starting_after=" + after + ")");
+        }
         P page;
         try {
           page = fetch.fetch(after);
         } catch (ApiException e) {
-          throw new TrackberryException(
-              "Could not fetch a page: " + e.getMessage(), e.getCode(), null, null, null, null, null, e);
+          throw TrackberryException.fromApiException(e);
         }
+        fetched = true;
+        previous = after;
         List<T> items = page == null ? null : data.apply(page);
         // An empty page ends the walk even if it claims more: there is no cursor to go on from.
         more = page != null && Boolean.TRUE.equals(hasMore.apply(page)) && items != null && !items.isEmpty();

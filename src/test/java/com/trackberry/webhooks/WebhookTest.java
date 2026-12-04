@@ -40,6 +40,14 @@ class WebhookTest {
   }
 
   @Test
+  void verifiesRawBytesAndASecretWithoutThePrefix() {
+    byte[] bytes = PAYLOAD.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    assertEquals(SIGNATURE, Webhook.signature(SECRET, ID, Long.toString(TIMESTAMP), bytes));
+    Webhook.verify(bytes, headers(SIGNATURE), SECRET, Webhook.DEFAULT_TOLERANCE, AT_TIMESTAMP);
+    Webhook.verify(PAYLOAD, headers(SIGNATURE), SECRET.substring("whsec_".length()), Webhook.DEFAULT_TOLERANCE, AT_TIMESTAMP);
+  }
+
+  @Test
   void verifiesTheVector() {
     WebhookEvent event = Webhook.verify(PAYLOAD, headers(SIGNATURE), SECRET, Webhook.DEFAULT_TOLERANCE, AT_TIMESTAMP);
     assertEquals(2432232314L, event.getJson().path("test").asLong());
@@ -103,6 +111,12 @@ class WebhookTest {
       WebhookVerificationException e = assertThrows(WebhookVerificationException.class,
           () -> Webhook.verify(PAYLOAD, missing, SECRET, Webhook.DEFAULT_TOLERANCE, AT_TIMESTAMP));
       assertTrue(e.getMessage().contains(name), e.getMessage());
+    }
+    for (String extreme : new String[] {"99999999999999999", "-99999999999999999", "9223372036854775807"}) {
+      Map<String, String> outOfRange = headers(SIGNATURE);
+      outOfRange.put("webhook-timestamp", extreme);
+      assertThrows(WebhookVerificationException.class,
+          () -> Webhook.verify(PAYLOAD, outOfRange, SECRET, Webhook.DEFAULT_TOLERANCE, AT_TIMESTAMP));
     }
     Map<String, String> notANumber = headers(SIGNATURE);
     notANumber.put("webhook-timestamp", "yesterday");

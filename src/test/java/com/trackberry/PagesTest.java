@@ -106,6 +106,17 @@ class PagesTest {
   }
 
   @Test
+  void aCursorThatDoesNotMoveStopsTheWalk() {
+    server.answer(json(200, page(true, "shp_1")), json(200, page(true, "shp_1")));
+
+    Iterator<Shipment> shipments = allReady().iterator();
+    assertEquals("shp_1", shipments.next().getId());
+    assertEquals("shp_1", shipments.next().getId());
+    assertThrows(IllegalStateException.class, shipments::hasNext);
+    assertEquals(2, server.requests.size());
+  }
+
+  @Test
   void streams() {
     server.answer(json(200, page(true, "shp_1")), json(200, page(false, "shp_2")));
     ShipmentsApi.APIListShipmentsRequest.Builder request = ShipmentsApi.APIListShipmentsRequest.newBuilder();

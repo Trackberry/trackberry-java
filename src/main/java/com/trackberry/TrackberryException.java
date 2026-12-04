@@ -52,6 +52,18 @@ public class TrackberryException extends RuntimeException {
   }
 
   /**
+   * Converts the generated client's checked {@code ApiException}: an I/O failure becomes an {@link
+   * ApiConnectionException}; anything else (an answer that could not be read, a required argument
+   * missing before anything was sent) keeps status 0, since no error answer came from the API.
+   */
+  public static TrackberryException fromApiException(com.trackberry.client.ApiException e) {
+    if (e.getCause() instanceof java.io.IOException) {
+      return new ApiConnectionException(e.getCause().getMessage(), e.getCause());
+    }
+    return new TrackberryException(e.getMessage(), 0, null, null, null, null, null, e);
+  }
+
+  /**
    * Builds the exception for an answer outside 2xx, picking the subclass by the error's {@code
    * type} (or, when the body is not the API's error body, by the status code).
    */

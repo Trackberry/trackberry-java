@@ -276,8 +276,7 @@ public final class Trackberry {
         Organization organization = organization().getOrganization((String) null);
         known = Boolean.TRUE.equals(organization.getSandbox());
       } catch (ApiException e) {
-        throw new TrackberryException(
-            "Could not read the organization: " + e.getMessage(), e.getCode(), null, null, null, null, null, e);
+        throw TrackberryException.fromApiException(e);
       }
       sandbox = known;
     }
