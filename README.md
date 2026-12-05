@@ -12,17 +12,17 @@ Maven:
 <dependency>
   <groupId>com.trackberry</groupId>
   <artifactId>trackberry-java</artifactId>
-  <version>2026.12.4.1</version>
+  <version>0.1.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("com.trackberry:trackberry-java:2026.12.4.1")
+implementation("com.trackberry:trackberry-java:0.1.0")
 ```
 
-Releases are versioned by date (`YYYY.M.D.N`). See [CHANGELOG.md](CHANGELOG.md) for the API version each release pins.
+Releases follow [semantic versioning](https://semver.org). Below 1.0, a minor version (0.2.0) adds or changes generated code and may need changes on your side; a patch version (0.1.1) only fixes. From 1.0, a major version is a breaking change or a new pinned `Trackberry-Version`, a minor version adds operations or fields, and a patch version fixes. See [CHANGELOG.md](CHANGELOG.md) for the API version each release pins.
 
 ## Quick start
 
@@ -209,6 +209,14 @@ Build and test with Maven (`mvn verify`). The smoke test runs against a [Prism](
 npm ci --prefix ci/prism
 ci/prism/node_modules/.bin/prism mock --port 4010 openapi/openapi.json &
 TRACKBERRY_PRISM_URL=http://127.0.0.1:4010 mvn verify
+```
+
+## Releasing
+
+Publishing a GitHub release whose tag is `vMAJOR.MINOR.PATCH` (`v0.1.0`, or `v0.2.0-rc.1` for a pre-release) runs `.github/workflows/release.yml`, which publishes the tag without its `v` to Maven Central. It refuses a tag that is not semver or whose commit is not on `main`. The `maven-central` environment holds the publishing secrets and allows `main` and tags matching `v*`. The workflow file that runs is the one in the tagged commit, so the main check guards against mistakes, not against someone with push access: restrict who can create `v*` tags with a tag ruleset (admins only) and/or require reviewers on the environment. Before tagging, give the version's CHANGELOG section its release date.
+
+```sh
+gh release create v0.1.0 --repo Trackberry/trackberry-java --target main --title v0.1.0 --notes-file <notes>
 ```
 
 ## License

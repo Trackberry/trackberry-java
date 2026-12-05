@@ -6,8 +6,9 @@
 
   <groupId>com.trackberry</groupId>
   <artifactId>trackberry-java</artifactId>
-  <!-- The release workflow sets the real version (YYYY.M.D.N) from the tag. -->
-  <version>0.0.0-SNAPSHOT</version>
+  <!-- Semantic versioning. The release workflow sets the real version from the
+       tag (v0.1.0 publishes 0.1.0); keep this at the next release's -SNAPSHOT. -->
+  <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
 
   <name>Trackberry Java SDK</name>
