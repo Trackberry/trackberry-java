@@ -4,7 +4,8 @@ name: CI
 # Prism mock of openapi/openapi.json (ci/prism), on every pull request and on
 # main. Also checks that src/main/java/com/trackberry/client is what
 # bin/regenerate makes from openapi/openapi.json, so nobody edits it by hand.
-# No Docker: the internal-runner has none.
+# GitHub-hosted runners: the repository is public, so pull requests from forks
+# never reach a machine of ours.
 on:
   pull_request:
   push:
@@ -24,20 +25,19 @@ env:
 jobs:
   build:
     name: Build and test
-    runs-on: [self-hosted, internal-runner]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      # The self-hosted runner persists between jobs: Maven and the generator jar
-      # go in the job's own temp directory (the Maven repository stays on the runner).
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
+          cache: maven
 
       - name: Set up Maven
         run: |
