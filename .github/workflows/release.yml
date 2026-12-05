@@ -1,0 +1,93 @@
+name: Release
+
+# Publishes com.trackberry:trackberry-java to Maven Central when a GitHub release
+# is published with a YYYY.MM.DD.N tag (no "v"), as Trackberry's other
+# repositories are versioned. Maven gets the version without leading zeros
+# (tag 2026.12.04.1 publishes 2026.12.4.1), as NuGet would list it, so the two
+# SDKs carry the same number. Signed with the key pinned in pom.xml
+# (gpg.keyname).
+#
+# Secrets, in the maven-central environment (restricted to main and the release tags):
+#   MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD  the Central Portal user token
+#   MAVEN_GPG_PRIVATE_KEY                           the armored private signing key
+#   MAVEN_GPG_PASSPHRASE                            its passphrase
+#
+# Runs on a GitHub-hosted runner, not the internal-runner: the signing key is
+# imported into a keyring that must not outlive the job.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to Maven Central
+    runs-on: ubuntu-latest
+    environment: maven-central
+    timeout-minutes: 30
+
+    steps:
+      - name: Check the tag
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]]; then
+            echo "::error::Release tag $TAG is not YYYY.MM.DD.N"
+            exit 1
+          fi
+          IFS=. read -r year month day n <<< "$TAG"
+          echo "version=$((10#$year)).$((10#$month)).$((10#$day)).$((10#$n))" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      # Writes ~/.m2/settings.xml with server "central" reading the token from the
+      # environment, and imports the signing key.
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Set the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: mvn -B -ntp org.codehaus.mojo:versions-maven-plugin:2.18.0:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+
+      - name: Build, test, sign and publish
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: mvn -B -ntp -P release deploy
+
+      - name: Summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "Published com.trackberry:trackberry-java:$VERSION"
+            echo
+            echo '```xml'
+            echo "<dependency>"
+            echo "  <groupId>com.trackberry</groupId>"
+            echo "  <artifactId>trackberry-java</artifactId>"
+            echo "  <version>$VERSION</version>"
+            echo "</dependency>"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

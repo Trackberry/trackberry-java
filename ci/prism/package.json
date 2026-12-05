@@ -1,0 +1,8 @@
+{
+  "name": "trackberry-java-prism",
+  "private": true,
+  "description": "Pins the Prism mock server the smoke test runs against (ci.yml). Dependabot bumps it.",
+  "devDependencies": {
+    "@stoplight/prism-cli": "5.16.0"
+  }
+}

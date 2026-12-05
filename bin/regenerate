@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Regenerates src/main/java/com/trackberry/client from openapi/openapi.json with
+# the openapi-generator version pinned in generator/pom.xml (Dependabot bumps
+# it) and the options in generator/java.yaml. Recurring: the only way the
+# generated folder changes. Run it after updating openapi/openapi.json and
+# openapi/SOURCE, or after a generator bump, and commit the diff.
+#
+#   bin/regenerate
+#
+# Needs Java 11+ and curl. The generator jar is downloaded once into
+# $SDK_CACHE (default: ~/.cache/trackberry-sdk) and checked against the SHA-1
+# Maven Central publishes for it.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+target="$root/src/main/java/com/trackberry/client"
+
+version="$(tr -d '\n' < "$root/generator/pom.xml" \
+  | sed -E 's#.*<artifactId>openapi-generator-cli</artifactId>[[:space:]]*<version>([^<]+)</version>.*#\1#')"
+case "$version" in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) echo "could not read the openapi-generator-cli version from generator/pom.xml" >&2; exit 1 ;;
+esac
+
+java -version > /dev/null 2>&1 || { echo "bin/regenerate needs Java 11+ on the PATH" >&2; exit 1; }
+
+cache="${SDK_CACHE:-$HOME/.cache/trackberry-sdk}"
+mkdir -p "$cache"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+jar="$cache/openapi-generator-cli-$version.jar"
+if [ ! -f "$jar" ]; then
+  url="https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/$version/openapi-generator-cli-$version.jar"
+  curl -sSfL -o "$work/generator.jar" "$url"
+  expected="$(curl -sSfL "$url.sha1" | cut -c1-40)"
+  actual="$(shasum -a 1 "$work/generator.jar" 2>/dev/null || sha1sum "$work/generator.jar")"
+  [ "${actual%% *}" = "$expected" ] || { echo "checksum mismatch for $url" >&2; exit 1; }
+  mv "$work/generator.jar" "$jar"
+fi
+
+# The webhook events become callable methods on a DefaultApi; only their models
+# are wanted (Webhook.verify returns them).
+mkdir -p "$work/out"
+printf '%s\n' '**/api/DefaultApi.java' > "$work/out/.openapi-generator-ignore"
+
+java -jar "$jar" generate --input-spec "$root/openapi/openapi.json" --generator-name java \
+  --library native --config "$root/generator/java.yaml" --output "$work/out" \
+  > "$work/generate.log" 2>&1 || { tail -80 "$work/generate.log" >&2; exit 1; }
+
+rm -rf "$target"
+mkdir -p "$(dirname "$target")"
+cp -R "$work/out/src/main/java/com/trackberry/client" "$target"
+rm -f "$target/api/DefaultApi.java"
+
+echo "Generated $(find "$target" -name '*.java' | wc -l | tr -d ' ') files from openapi/openapi.json ($(cat "$root/openapi/SOURCE")) with openapi-generator $version"

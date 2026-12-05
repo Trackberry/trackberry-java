@@ -1,0 +1,24 @@
+# openapi-generator options for the Java SDK (generator java, library native:
+# java.net.http and Jackson, Java 11+). See docs/sdk.md for why each one is set.
+groupId: com.trackberry
+artifactId: trackberry-java
+artifactVersion: 0.0.0
+invokerPackage: com.trackberry.client
+apiPackage: com.trackberry.client.api
+modelPackage: com.trackberry.client.model
+# The API adds enum values without a new version: an unknown one reads as
+# UNKNOWN_DEFAULT_OPEN_API instead of throwing.
+enumUnknownDefaultCase: true
+# One request object per call instead of a positional list (list_shipments has 31 parameters).
+useSingleRequestParameter: true
+# Optional nullable fields become JsonNullable<T>, so "leave as is" (absent) and
+# "clear" (null) stay apart, as PATCH /shipments/{id} and erp_export's
+# erp_reference need.
+openApiNullable: true
+useJakartaEe: true
+dateLibrary: java8
+hideGenerationTimestamp: true
+# A oneOf with a discriminator (ErpConsignment.lines, the email preview/receipt)
+# picks its class by the tag. Without this the wrapper tries every class, and
+# rows that allow unknown fields match both ("2 classes match").
+useOneOfDiscriminatorLookup: true
