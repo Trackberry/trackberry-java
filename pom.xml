@@ -51,7 +51,7 @@
     <jackson-databind-nullable.version>0.2.13</jackson-databind-nullable.version>
     <jakarta-annotation.version>2.1.1</jakarta-annotation.version>
     <httpmime.version>4.5.14</httpmime.version>
-    <junit.version>5.13.4</junit.version>
+    <junit.version>6.1.3</junit.version>
     <!-- The key that signs releases (published on keys.openpgp.org and keyserver.ubuntu.com). -->
     <gpg.keyname>12D7194323CACAFD9AE9D83E46C5962F993691CE</gpg.keyname>
   </properties>
