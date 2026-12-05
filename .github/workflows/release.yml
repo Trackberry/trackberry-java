@@ -12,8 +12,9 @@ name: Release
 #   MAVEN_GPG_PRIVATE_KEY                           the armored private signing key
 #   MAVEN_GPG_PASSPHRASE                            its passphrase
 #
-# Runs on a GitHub-hosted runner, not the internal-runner: the signing key is
-# imported into a keyring that must not outlive the job.
+# No Maven cache here: CI saves one under the same key, and a release must not
+# restore jars that a job without secrets could have written. The signing key
+# goes into a keyring that does not outlive the job.
 on:
   release:
     types: [published]
@@ -75,7 +76,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: maven
           server-id: central
           server-username: MAVEN_CENTRAL_USERNAME
           server-password: MAVEN_CENTRAL_PASSWORD
