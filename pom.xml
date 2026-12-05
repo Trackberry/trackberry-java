@@ -49,7 +49,7 @@
     <jackson.version>2.23.0</jackson.version>
     <jackson-annotations.version>2.23</jackson-annotations.version>
     <jackson-databind-nullable.version>0.2.13</jackson-databind-nullable.version>
-    <jakarta-annotation.version>2.1.1</jakarta-annotation.version>
+    <jakarta-annotation.version>3.0.0</jakarta-annotation.version>
     <httpmime.version>4.5.14</httpmime.version>
     <junit.version>6.1.3</junit.version>
     <!-- The key that signs releases (published on keys.openpgp.org and keyserver.ubuntu.com). -->
