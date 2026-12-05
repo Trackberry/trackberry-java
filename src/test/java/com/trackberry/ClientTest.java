@@ -69,8 +69,17 @@ class ClientTest {
     assertEquals("/api/v1/shipments/shp_1", request.path);
     assertEquals("Bearer tb_test_token", request.header("Authorization"));
     assertEquals(Trackberry.API_VERSION, request.header("Trackberry-Version"));
-    assertTrue(request.header("User-Agent").startsWith("trackberry-java/"), request.header("User-Agent"));
+    assertTrue(request.header("User-Agent").startsWith("trackberry-java/" + Trackberry.VERSION + " "), request.header("User-Agent"));
     assertNull(request.header("Idempotency-Key"));
+  }
+
+  @Test
+  void theLibraryVersionIsASemanticVersion() {
+    // Maven filters it from pom.xml: 0.1.0-SNAPSHOT here, the tag without its "v" in a release.
+    assertTrue(
+        Trackberry.VERSION.matches(
+            "(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?"),
+        Trackberry.VERSION);
   }
 
   @Test
