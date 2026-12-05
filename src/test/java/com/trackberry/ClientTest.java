@@ -78,7 +78,7 @@ class ClientTest {
     // Maven filters it from pom.xml: 0.1.0-SNAPSHOT here, the tag without its "v" in a release.
     assertTrue(
         Trackberry.VERSION.matches(
-            "(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?"),
+            "(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?"),
         Trackberry.VERSION);
   }
 

@@ -213,7 +213,7 @@ TRACKBERRY_PRISM_URL=http://127.0.0.1:4010 mvn verify
 
 ## Releasing
 
-Publishing a GitHub release whose tag is `vMAJOR.MINOR.PATCH` (`v0.1.0`, or `v0.2.0-rc.1` for a pre-release) runs `.github/workflows/release.yml`, which publishes the tag without its `v` to Maven Central. It refuses a tag that is not semver or whose commit is not on `main`. The `maven-central` environment holds the publishing secrets and allows `main` and tags matching `v*`. Before tagging, give the version's CHANGELOG section its release date.
+Publishing a GitHub release whose tag is `vMAJOR.MINOR.PATCH` (`v0.1.0`, or `v0.2.0-rc.1` for a pre-release) runs `.github/workflows/release.yml`, which publishes the tag without its `v` to Maven Central. It refuses a tag that is not semver or whose commit is not on `main`. The `maven-central` environment holds the publishing secrets and allows `main` and tags matching `v*`. The workflow file that runs is the one in the tagged commit, so the main check guards against mistakes, not against someone with push access: restrict who can create `v*` tags with a tag ruleset (admins only) and/or require reviewers on the environment. Before tagging, give the version's CHANGELOG section its release date.
 
 ```sh
 gh release create v0.1.0 --repo Trackberry/trackberry-java --target main --title v0.1.0 --notes-file <notes>
