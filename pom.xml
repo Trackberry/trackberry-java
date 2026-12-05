@@ -46,8 +46,8 @@
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-    <jackson.version>2.21.8</jackson.version>
-    <jackson-annotations.version>2.21</jackson-annotations.version>
+    <jackson.version>2.23.0</jackson.version>
+    <jackson-annotations.version>2.23</jackson-annotations.version>
     <jackson-databind-nullable.version>0.2.13</jackson-databind-nullable.version>
     <jakarta-annotation.version>2.1.1</jakarta-annotation.version>
     <httpmime.version>4.5.14</httpmime.version>
