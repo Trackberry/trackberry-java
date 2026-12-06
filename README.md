@@ -12,14 +12,14 @@ Maven:
 <dependency>
   <groupId>com.trackberry</groupId>
   <artifactId>trackberry-java</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("com.trackberry:trackberry-java:0.1.0")
+implementation("com.trackberry:trackberry-java:0.2.0")
 ```
 
 Releases follow [semantic versioning](https://semver.org). Below 1.0, a minor version (0.2.0) adds or changes generated code and may need changes on your side; a patch version (0.1.1) only fixes. From 1.0, a major version is a breaking change or a new pinned `Trackberry-Version`, a minor version adds operations or fields, and a patch version fixes. See [CHANGELOG.md](CHANGELOG.md) for the API version each release pins.
