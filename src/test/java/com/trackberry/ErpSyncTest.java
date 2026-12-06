@@ -100,18 +100,22 @@ class ErpSyncTest {
 
   @Test
   void productLookupByErpNumbersAndCreateSendsAllFiveAttributesExplicitly() throws Exception {
-    server.answer(json(200, productList(false)), json(201, product("prd_1", "PEAR-11049-21", "")));
+    server.answer(
+        json(200, productList(false)), json(200, productList(false)),
+        json(201, product("prd_1", "PEAR-11049-21", "")));
 
     SyncResult<ErpProduct, Product> result = sync.syncProduct(pear().produce("pear").originCountry("PE").build());
 
     assertEquals(SyncOutcome.CREATED, result.getOutcome());
+    // The pair finds nothing, so the SKU is tried before creating.
+    assertTrue(server.request(1).query.contains("sku=PEAR-11049-21"), server.request(1).query);
     String query = server.request(0).query;
     assertTrue(query.contains("erp_article_number=11049"), query);
     assertTrue(query.contains("erp_sub_article_number=21"), query);
     assertFalse(query.contains("sku="), query);
     assertFalse(query.contains("status"), query);
 
-    JsonNode created = body(1);
+    JsonNode created = body(2);
     assertEquals("PEAR-11049-21", created.get("sku").asText());
     assertTrue(created.get("erp_article_number").isTextual());
     assertEquals("11049", created.get("erp_article_number").asText());
@@ -214,14 +218,15 @@ class ErpSyncTest {
 
   @Test
   void aDiscontinuedItemThatIsAbsentCreatesNothing() throws Exception {
-    server.answer(json(200, productList(false)));
+    server.answer(json(200, productList(false)), json(200, productList(false)));
 
     SyncResult<ErpProduct, Product> result = sync.syncProduct(pear().discontinued(true).build());
 
     assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
     assertNull(result.getEntity());
-    assertEquals(1, server.requests.size());
+    assertEquals(2, server.requests.size());
     assertEquals("GET", server.request(0).method);
+    assertEquals("GET", server.request(1).method);
   }
 
   @Test
@@ -334,12 +339,112 @@ class ErpSyncTest {
     assertEquals(6, server.requests.size());
   }
 
+  @Test
+  void aProductFoundBySkuAfterThePairMissGetsTheNumbersAndAllFiveAttributes() throws Exception {
+    String stored = product("prd_7", "PEAR-11049-21", ",\"produce\":null,\"discontinued_at\":null");
+    server.answer(
+        json(200, productList(false)), json(200, productList(false, stored)), json(200, stored));
+
+    SyncResult<ErpProduct, Product> result = sync.syncProduct(pear().produce("pear").build());
+
+    assertEquals(SyncOutcome.UPDATED, result.getOutcome());
+    assertEquals(3, server.requests.size());
+    assertTrue(server.request(0).query.contains("erp_article_number=11049"), server.request(0).query);
+    assertTrue(server.request(1).query.contains("sku=PEAR-11049-21"), server.request(1).query);
+    assertEquals("PATCH", server.request(2).method);
+    assertEquals("/api/v1/products/prd_7", server.request(2).path);
+    JsonNode patch = body(2);
+    assertEquals("11049", patch.get("erp_article_number").asText());
+    assertEquals("21", patch.get("erp_sub_article_number").asText());
+    assertEquals("pear", patch.get("produce").asText());
+    for (String nullable : List.of("variety", "calibre", "pack_format", "origin_country", "organic")) {
+      assertTrue(patch.has(nullable) && patch.get(nullable).isNull(), nullable + ": " + patch);
+    }
+    assertFalse(patch.has("sku"));
+  }
+
+  @Test
+  void aProductExistsErrorLooksUpBySkuNotByThePair() {
+    String stored = product("prd_7", "PEAR-11049-21",
+        ",\"erp_article_number\":\"11049\",\"erp_sub_article_number\":\"21\",\"produce\":\"pear\",\"discontinued_at\":null");
+    server.answer(
+        json(200, productList(false)), json(200, productList(false)),
+        error(400, "invalid_request_error", "product_exists", "exists (prd_7)"),
+        json(200, productList(false, stored)));
+
+    SyncResult<ErpProduct, Product> result = sync.syncProduct(pear().produce("pear").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
+    assertEquals(4, server.requests.size());
+    assertTrue(server.request(3).query.contains("sku=PEAR-11049-21"), server.request(3).query);
+    assertFalse(server.request(3).query.contains("erp_article_number"), server.request(3).query);
+  }
+
+  @Test
+  void aFailedPatchStillCarriesTheFoundProduct() {
+    String stored = product("prd_7", "PEAR-1", ",\"description\":\"Old\",\"discontinued_at\":null");
+    server.answer(
+        json(200, productList(false, stored)),
+        error(422, "invalid_request_error", "invalid_parameter", "bad"));
+
+    SyncResult<ErpProduct, Product> result =
+        sync.syncProduct(ErpProduct.builder().sku("PEAR-1").description("New").build());
+
+    assertEquals(SyncOutcome.FAILED, result.getOutcome());
+    assertNotNull(result.getEntity());
+    assertEquals("prd_7", result.getEntity().getId());
+  }
+
+  @Test
+  void aBatchAbortsOnAnAuthenticationError() {
+    server.answer(error(401, "authentication_error", "invalid_token", "bad token"));
+
+    assertThrows(AuthenticationException.class, () -> sync.syncProducts(List.of(
+        ErpProduct.builder().sku("A-1").build(), ErpProduct.builder().sku("B-2").build())));
+    assertEquals(1, server.requests.size());
+  }
+
+  @Test
+  void aBatchAbortsOnATransportError() throws Exception {
+    // Nothing listens on the port of a server that was closed: the connection is refused.
+    String closed;
+    try (StubServer gone = new StubServer()) {
+      closed = gone.baseUrl();
+    }
+    ErpSync noRetries = Trackberry.builder().token("tb_test_token").baseUrl(closed).maxRetries(0).build().erpSync();
+
+    assertThrows(ApiConnectionException.class, () -> noRetries.syncCompanies(List.of(
+        ErpCompany.builder().erpCode("C-1").name("Acme Produce").build(),
+        ErpCompany.builder().erpCode("C-2").name("Example Fruit").build())));
+  }
+
+  @Test
+  void aSingleItemReturnsAnAuthenticationErrorAsAFailedResult() {
+    server.answer(error(401, "authentication_error", "invalid_token", "bad token"));
+
+    SyncResult<ErpProduct, Product> result = sync.syncProduct(ErpProduct.builder().sku("A-1").build());
+
+    assertInstanceOf(AuthenticationException.class, result.getError());
+  }
+
+  @Test
+  void aBatchDoesNotSwallowAnInterrupt() {
+    Thread.currentThread().interrupt();
+    try {
+      assertThrows(java.util.concurrent.CancellationException.class,
+          () -> sync.syncProducts(List.of(ErpProduct.builder().sku("A-1").build())));
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
   // --------------------------------------------------------------- companies
 
   @Test
   void aCompanyIsCreatedWithItsRoleCodeCountryAndMissingAliases() throws Exception {
     server.answer(
-        json(200, companyList(false)),
+        json(200, companyList(false)), json(200, companyList(false)),
         json(201, company("cmp_1", "Acme Produce", ",\"country\":\"ES\",\"erp_code\":\"C-1001\",\"aliases\":[]")),
         json(200, company("cmp_1", "Acme Produce", ",\"aliases\":[\"Acme Produce S.L.\"]")));
 
@@ -349,33 +454,36 @@ class ErpSyncTest {
 
     assertEquals(SyncOutcome.CREATED, result.getOutcome());
     assertEquals("cmp_1", result.getEntity().getId());
-    assertEquals(3, server.requests.size());
+    assertEquals(4, server.requests.size());
 
+    // Nothing with the role, then the code alone, before creating.
+    assertFalse(server.request(1).query.contains("role="), server.request(1).query);
+    assertTrue(server.request(1).query.contains("erp_code=C-1001"), server.request(1).query);
     assertEquals("GET", server.request(0).method);
     assertEquals("/api/v1/companies", server.request(0).path);
     assertTrue(server.request(0).query.contains("role=customer"), server.request(0).query);
     assertTrue(server.request(0).query.contains("erp_code=C-1001"), server.request(0).query);
     assertTrue(server.request(0).query.contains("limit=2"), server.request(0).query);
 
-    assertEquals("POST", server.request(1).method);
-    assertEquals(
-        tree("{\"name\":\"Acme Produce\",\"roles\":[\"customer\"],\"erp_code\":\"C-1001\",\"country\":\"ES\"}"), body(1));
-
     assertEquals("POST", server.request(2).method);
-    assertEquals("/api/v1/companies/cmp_1/aliases", server.request(2).path);
-    assertEquals(tree("{\"name\":\"Acme Produce S.L.\"}"), body(2));
+    assertEquals(
+        tree("{\"name\":\"Acme Produce\",\"roles\":[\"customer\"],\"erp_code\":\"C-1001\",\"country\":\"ES\"}"), body(2));
+
+    assertEquals("POST", server.request(3).method);
+    assertEquals("/api/v1/companies/cmp_1/aliases", server.request(3).path);
+    assertEquals(tree("{\"name\":\"Acme Produce S.L.\"}"), body(3));
   }
 
   @Test
   void aSupplierIsLookedUpAndCreatedWithTheSupplierRole() throws Exception {
-    server.answer(json(200, companyList(false)), json(201, company("cmp_2", "Frutas Sol", "")));
+    server.answer(json(200, companyList(false)), json(200, companyList(false)), json(201, company("cmp_2", "Sample Growers", "")));
 
     SyncResult<ErpCompany, Company> result = sync.syncCompany(
-        ErpCompany.builder().role(CompanyRole.SUPPLIER).erpCode("S-77").name("Frutas Sol").build());
+        ErpCompany.builder().role(CompanyRole.SUPPLIER).erpCode("S-77").name("Sample Growers").build());
 
     assertEquals(SyncOutcome.CREATED, result.getOutcome());
     assertTrue(server.request(0).query.contains("role=supplier"), server.request(0).query);
-    assertEquals(tree("{\"name\":\"Frutas Sol\",\"roles\":[\"supplier\"],\"erp_code\":\"S-77\"}"), body(1));
+    assertEquals(tree("{\"name\":\"Sample Growers\",\"roles\":[\"supplier\"],\"erp_code\":\"S-77\"}"), body(2));
   }
 
   @Test
@@ -396,15 +504,91 @@ class ErpSyncTest {
   }
 
   @Test
-  void aCompanyWhoseCodeDiffersOnlyByCaseGetsTheCodePatched() throws Exception {
+  void aCompanyWhoseCodeDiffersOnlyByCaseIsUnchanged() {
     String stored = company("cmp_1", "Acme Produce", ",\"country\":\"ES\",\"erp_code\":\"c-1001\",\"aliases\":[]");
-    server.answer(json(200, companyList(false, stored)), json(200, stored));
+    server.answer(json(200, companyList(false, stored)));
 
     SyncResult<ErpCompany, Company> result = sync.syncCompany(
         ErpCompany.builder().erpCode("C-1001").name("Acme Produce").country("es").build());
 
-    assertEquals(SyncOutcome.UPDATED, result.getOutcome());
-    assertEquals(tree("{\"erp_code\":\"C-1001\"}"), body(1));
+    assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
+    assertEquals(1, server.requests.size());
+  }
+
+  @Test
+  void aMatchOnANonDefaultErpCodeIsUsedAsIs() {
+    String stored = company("cmp_1", "Acme Produce",
+        ",\"erp_code\":\"C-0001\",\"erp_codes\":[{\"id\":\"ec_1\",\"code\":\"C-0001\",\"default\":true},"
+            + "{\"id\":\"ec_2\",\"code\":\"C-1001\",\"default\":false}],\"aliases\":[]");
+    server.answer(json(200, companyList(false, stored)));
+
+    SyncResult<ErpCompany, Company> result =
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").name("Acme Produce").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
+    assertEquals(1, server.requests.size());
+  }
+
+  @Test
+  void aCodeThatBelongsToACompanyWithoutTheRoleFailsWithoutWriting() {
+    String supplier = company("cmp_9", "Sample Growers", ",\"roles\":[\"supplier\"],\"erp_code\":\"C-1001\"");
+    server.answer(json(200, companyList(false)), json(200, companyList(false, supplier)));
+
+    SyncResult<ErpCompany, Company> result =
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").name("Acme Produce").build());
+
+    assertEquals(SyncOutcome.FAILED, result.getOutcome());
+    assertInstanceOf(SyncValidationException.class, result.getError());
+    assertTrue(result.getError().getMessage().contains("cmp_9"), result.getError().getMessage());
+    assertEquals(2, server.requests.size());
+    assertFalse(server.request(1).query.contains("role="), server.request(1).query);
+  }
+
+  @Test
+  void anAliasThatDiffersOnlyByCaseOfNonAsciiLettersSendsNothing() {
+    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[\"Pe\u00f1a Frutas\"]");
+    server.answer(json(200, companyList(false, stored)));
+
+    SyncResult<ErpCompany, Company> result =
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").alias("PE\u00d1A FRUTAS").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
+    assertEquals(1, server.requests.size());
+  }
+
+  @Test
+  void anAliasTheServerFoldsIntoAKnownSpellingLeavesTheItemUnchanged() {
+    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[\"Acme Produce S.L.\"]");
+    server.answer(json(200, companyList(false, stored)), json(200, stored));
+
+    SyncResult<ErpCompany, Company> result = sync.syncCompany(
+        ErpCompany.builder().erpCode("C-1001").alias("Acme Produce Sociedad Limitada").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
+    assertEquals(2, server.requests.size());
+    assertEquals("POST", server.request(1).method);
+  }
+
+  @Test
+  void inputsAreTrimmedAndBlankOnesCountAsAbsent() {
+    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[]");
+    server.answer(json(200, companyList(false, stored)));
+
+    SyncResult<ErpCompany, Company> company = sync.syncCompany(
+        ErpCompany.builder().erpCode("  C-1001 ").name(" Acme Produce ").country("   ").alias("   ").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, company.getOutcome());
+    assertTrue(server.request(0).query.contains("erp_code=C-1001"), server.request(0).query);
+
+    String product = product("prd_7", "PEAR-1", ",\"description\":\"Pears\",\"discontinued_at\":null");
+    server.answer(json(200, productList(false, product)));
+
+    SyncResult<ErpProduct, Product> result =
+        sync.syncProduct(ErpProduct.builder().sku(" PEAR-1 ").description("Pears ").unit("  ").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
+    assertTrue(server.request(1).query.contains("sku=PEAR-1"), server.request(1).query);
+    assertEquals(2, server.requests.size());
   }
 
   @Test
@@ -458,17 +642,17 @@ class ErpSyncTest {
     assertInstanceOf(SyncValidationException.class, blank.getError());
     assertEquals(0, server.requests.size());
 
-    server.answer(json(200, companyList(false)));
+    server.answer(json(200, companyList(false)), json(200, companyList(false)));
     SyncResult<ErpCompany, Company> nameless = sync.syncCompany(ErpCompany.builder().erpCode("C-1001").build());
     assertInstanceOf(SyncValidationException.class, nameless.getError());
-    assertEquals(1, server.requests.size());
+    assertEquals(2, server.requests.size());
   }
 
   @Test
   void aCompanyExistsErrorOnCreateLooksUpAgainByCode() throws Exception {
     String stored = company("cmp_1", "Acme Produce", ",\"country\":\"ES\",\"erp_code\":\"C-1001\",\"aliases\":[]");
     server.answer(
-        json(200, companyList(false)),
+        json(200, companyList(false)), json(200, companyList(false)),
         error(400, "invalid_request_error", "company_exists", "Acme Produce exists (cmp_1)"),
         json(200, companyList(false, stored)));
 
@@ -477,15 +661,15 @@ class ErpSyncTest {
 
     assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
     assertEquals("cmp_1", result.getEntity().getId());
-    assertEquals(3, server.requests.size());
+    assertEquals(4, server.requests.size());
   }
 
   @Test
   void aCompanyExistsErrorWithNothingFoundFailsWithTheOriginalError() {
     server.answer(
-        json(200, companyList(false)),
+        json(200, companyList(false)), json(200, companyList(false)),
         error(400, "invalid_request_error", "company_exists", "exists"),
-        json(200, companyList(false)));
+        json(200, companyList(false)), json(200, companyList(false)));
 
     SyncResult<ErpCompany, Company> result =
         sync.syncCompany(ErpCompany.builder().erpCode("C-1001").name("Acme Produce").build());
@@ -497,7 +681,7 @@ class ErpSyncTest {
   @Test
   void anAliasThatFailsAfterTheCreateFailsTheItemButKeepsTheCompany() {
     server.answer(
-        json(200, companyList(false)),
+        json(200, companyList(false)), json(200, companyList(false)),
         json(201, company("cmp_1", "Acme Produce", ",\"aliases\":[]")),
         error(400, "invalid_request_error", "alias_taken", "Another company goes by that spelling"));
 
@@ -513,14 +697,14 @@ class ErpSyncTest {
   @Test
   void aCompanyBatchCarriesOnAfterAFailedItem() {
     server.answer(
-        json(200, companyList(false)),
+        json(200, companyList(false)), json(200, companyList(false)),
         error(400, "invalid_request_error", "invalid_parameter", "bad country"),
-        json(200, companyList(false)),
-        json(201, company("cmp_2", "Beta Fruit", "")));
+        json(200, companyList(false)), json(200, companyList(false)),
+        json(201, company("cmp_2", "Example Fruit", "")));
 
     List<SyncResult<ErpCompany, Company>> results = sync.syncCompanies(List.of(
         ErpCompany.builder().erpCode("C-1").name("Acme Produce").country("Spain").build(),
-        ErpCompany.builder().erpCode("C-2").name("Beta Fruit").build()));
+        ErpCompany.builder().erpCode("C-2").name("Example Fruit").build()));
 
     assertEquals(SyncOutcome.FAILED, results.get(0).getOutcome());
     assertEquals(SyncOutcome.CREATED, results.get(1).getOutcome());

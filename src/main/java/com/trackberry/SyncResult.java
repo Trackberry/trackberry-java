@@ -39,6 +39,11 @@ public final class SyncResult<I, T> {
     return new SyncResult<>(SyncOutcome.FAILED, item, entity, Objects.requireNonNull(error, "error"));
   }
 
+  /** The same result for another item (the caller's original, when the sync worked on a trimmed copy). */
+  SyncResult<I, T> withItem(I other) {
+    return new SyncResult<>(outcome, other, entity, error);
+  }
+
   /** What happened. */
   public SyncOutcome getOutcome() {
     return outcome;

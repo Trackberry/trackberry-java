@@ -39,13 +39,27 @@ import java.util.concurrent.CancellationException;
  * <p>Every request goes through the client's HTTP layer, so it has the retries, the automatic
  * {@code Idempotency-Key} on writes, the pinned {@code Trackberry-Version} and the typed errors.
  *
+ * <p>Every input string is trimmed before it is compared or sent, and a whitespace-only value counts
+ * as absent. Send the forms the API stores, or every run reports an update: {@code produce} as the
+ * lower-case English name, countries as ISO alpha-2 codes ({@code GB}, not {@code UK}, which is
+ * stored as {@code GB}), and {@code packFormat} as written in Trackberry (the server compares it by
+ * weight, so "6000 g" equals "6 kg"). Aliases are compared ignoring case, spaces and punctuation,
+ * and the server folds legal-form spellings, so "S.L." and "Sociedad Limitada" are one spelling.
+ *
  * <p>A single-item call returns a {@link SyncResult} and does not throw for an API error, a local
- * validation error ({@link SyncValidationException}) or an {@link AmbiguousLookupException}: the
- * result is {@link SyncOutcome#FAILED} and carries the error (and, for a company, the entity when
- * it was written before the failure). Call {@link SyncResult#throwIfFailed()} to get an exception
- * instead. The batch calls run the items one after the other, return one result per input in
- * order, and carry on after a failed item. Neither swallows a thread interrupt (it raises {@link
- * CancellationException}) nor a programming error such as a null item.
+ * validation error ({@link SyncValidationException}), an {@link AmbiguousLookupException}, an
+ * authentication or permission error or a connection failure: the result is {@link
+ * SyncOutcome#FAILED} and carries the error and, when the record had been found or written before
+ * the failure, that record. Call {@link SyncResult#throwIfFailed()} to get an exception instead.
+ *
+ * <p>The batch calls run the items one after the other and return one result per input, in order.
+ * A failure about the item itself is recorded in its result and the batch carries on: a 400, 404,
+ * 409, 422 or other 4xx answer except 401, 403 and 429, a validation error, an ambiguous lookup.
+ * Anything that would fail every item aborts the batch by throwing: authentication (401) and
+ * permission (403) errors, a rate limit (429) left after the client's retries, a connection
+ * failure or timeout left after the retries, a 5xx, an answer that cannot be read, a thread
+ * interrupt (a {@link CancellationException}) and a programming error such as a null item. The
+ * helpers are idempotent, so running the batch again is safe.
  */
 public final class ErpSync {
   private static final int LOOKUP_LIMIT = 2;
@@ -63,45 +77,59 @@ public final class ErpSync {
   /**
    * Makes the product for one ERP article exist and match.
    *
-   * <p>It is looked up by both ERP numbers when the item has them, otherwise by SKU (discontinued
-   * products are found too). More than one match is an {@link AmbiguousLookupException}. A missing
-   * product is created ({@link SyncOutcome#CREATED}), unless the item is discontinued, which
-   * creates nothing ({@link SyncOutcome#UNCHANGED}, entity null). An existing one gets a patch of
-   * only the fields that differ ({@link SyncOutcome#UPDATED}) or no request at all ({@link
-   * SyncOutcome#UNCHANGED}). If the create fails with {@code product_exists} (a retried create
-   * whose first attempt landed), the product is looked up once more and synced as an existing one.
+   * <p>It is looked up by both ERP numbers when the item has them; if that finds nothing and the
+   * item has a SKU, by SKU. Without ERP numbers it is looked up by SKU. Discontinued products are
+   * found too. More than one match is an {@link AmbiguousLookupException}. A missing product is
+   * created ({@link SyncOutcome#CREATED}), unless the item is discontinued, which creates nothing
+   * ({@link SyncOutcome#UNCHANGED}, entity null). An existing one gets a patch of only the fields
+   * that differ ({@link SyncOutcome#UPDATED}) or no request at all ({@link SyncOutcome#UNCHANGED}).
+   * Giving ERP numbers to a product that lacks them (found by SKU) sends all five attributes and
+   * {@code organic} too, as the API requires.
+   *
+   * <p>If the create fails with {@code product_exists} (a product with that SKU exists under
+   * another key), the product is looked up by SKU once more and synced as an existing one.
    */
   public SyncResult<ErpProduct, Product> syncProduct(ErpProduct item) {
-    Objects.requireNonNull(item, "item");
-    try {
-      return doSyncProduct(item);
-    } catch (TrackberryException e) {
-      return SyncResult.failed(item, null, e);
-    }
+    return runProduct(item, false);
   }
 
-  /** {@link #syncProduct(ErpProduct)} for each item in order; a failed item does not stop the rest. */
+  /**
+   * {@link #syncProduct(ErpProduct)} for each item in order. A failure about one item is recorded in
+   * its result; see the class documentation for the failures that abort the batch instead.
+   */
   public List<SyncResult<ErpProduct, Product>> syncProducts(List<ErpProduct> items) {
     List<SyncResult<ErpProduct, Product>> results = new ArrayList<>(items.size());
-    for (ErpProduct item : items) results.add(syncProduct(item));
+    for (ErpProduct item : items) results.add(runProduct(item, true));
     return results;
   }
 
-  private SyncResult<ErpProduct, Product> doSyncProduct(ErpProduct item) {
+  private SyncResult<ErpProduct, Product> runProduct(ErpProduct original, boolean batch) {
+    Objects.requireNonNull(original, "item");
+    Product[] reached = new Product[1];
+    try {
+      return doSyncProduct(trimmed(original), reached).withItem(original);
+    } catch (TrackberryException e) {
+      if (batch && !recordable(e)) throw e;
+      return SyncResult.failed(original, reached[0], e);
+    }
+  }
+
+  private SyncResult<ErpProduct, Product> doSyncProduct(ErpProduct item, Product[] reached) {
     boolean pair = hasErpNumbers(item);
-    boolean oneNumber = !isBlank(item.getErpArticleNumber()) != !isBlank(item.getErpSubArticleNumber());
+    boolean oneNumber = (item.getErpArticleNumber() != null) != (item.getErpSubArticleNumber() != null);
     if (oneNumber) {
       throw new SyncValidationException(
           "A product needs both erp_article_number and erp_sub_article_number, or neither");
     }
-    if (!pair && isBlank(item.getSku())) {
+    if (!pair && item.getSku() == null) {
       throw new SyncValidationException("A product needs both ERP numbers or a sku to be found");
     }
 
-    Product found = findProduct(item);
+    Product found = pair ? findProductByErpNumbers(item) : findProductBySku(item.getSku());
+    if (found == null && pair && item.getSku() != null) found = findProductBySku(item.getSku());
     if (found == null) {
       if (item.isDiscontinued()) return SyncResult.unchanged(item, null);
-      if (isBlank(item.getSku())) {
+      if (item.getSku() == null) {
         throw new SyncValidationException("A product that does not exist yet needs a sku to be created");
       }
       try {
@@ -109,30 +137,33 @@ public final class ErpSync {
       } catch (TrackberryException e) {
         if (!"product_exists".equals(e.getCode())) throw e;
         try {
-          found = findProduct(item);
+          found = findProductBySku(item.getSku());
         } catch (AmbiguousLookupException ambiguous) {
           found = null;
         }
         if (found == null) throw e;
       }
     }
+    reached[0] = found;
     return patchProduct(item, found, pair);
   }
 
-  private Product findProduct(ErpProduct item) {
-    ProductsAndOrdersApi.APIListProductsRequest.Builder request =
-        ProductsAndOrdersApi.APIListProductsRequest.newBuilder().limit(LOOKUP_LIMIT);
-    String key;
-    if (hasErpNumbers(item)) {
-      request.erpArticleNumber(item.getErpArticleNumber()).erpSubArticleNumber(item.getErpSubArticleNumber());
-      key = "ERP article " + item.getErpArticleNumber() + "/" + item.getErpSubArticleNumber();
-    } else {
-      request.sku(item.getSku());
-      key = "sku " + item.getSku();
-    }
+  private Product findProductByErpNumbers(ErpProduct item) {
+    return findProduct(
+        ProductsAndOrdersApi.APIListProductsRequest.newBuilder()
+            .erpArticleNumber(item.getErpArticleNumber())
+            .erpSubArticleNumber(item.getErpSubArticleNumber()),
+        "ERP article " + item.getErpArticleNumber() + "/" + item.getErpSubArticleNumber());
+  }
+
+  private Product findProductBySku(String sku) {
+    return findProduct(ProductsAndOrdersApi.APIListProductsRequest.newBuilder().sku(sku), "sku " + sku);
+  }
+
+  private Product findProduct(ProductsAndOrdersApi.APIListProductsRequest.Builder request, String key) {
     ProductList page;
     try {
-      page = products.listProducts(request.build());
+      page = products.listProducts(request.limit(LOOKUP_LIMIT).build());
     } catch (ApiException e) {
       throw convert(e);
     }
@@ -188,57 +219,48 @@ public final class ErpSync {
       changed = true;
     }
 
-    // Giving ERP numbers to a product that had none needs all five attributes in the same request.
-    boolean sendNumbers = false;
-    boolean sendAttributes = false;
-    if (pair) {
-      sendNumbers =
-          !equalsIgnoreCase(item.getErpArticleNumber(), found.getErpArticleNumber())
-              || !equalsIgnoreCase(item.getErpSubArticleNumber(), found.getErpSubArticleNumber());
-      sendAttributes = sendNumbers && isBlank(found.getErpArticleNumber()) && isBlank(found.getErpSubArticleNumber());
-    }
+    // Giving ERP numbers to a product that has none, or other ones, needs all five attributes and
+    // organic in the same request, or the API answers erp_attributes_incomplete.
+    boolean sendNumbers =
+        pair
+            && (!equalsIgnoreCase(item.getErpArticleNumber(), found.getErpArticleNumber())
+                || !equalsIgnoreCase(item.getErpSubArticleNumber(), found.getErpSubArticleNumber()));
     if (sendNumbers) {
       patch.erpArticleNumber(new UpdateProductRequestErpArticleNumber(item.getErpArticleNumber()));
       patch.erpSubArticleNumber(new UpdateProductRequestErpSubArticleNumber(item.getErpSubArticleNumber()));
-      changed = true;
-    }
-
-    // With ERP numbers the attributes are authoritative (null clears); without, null leaves as is.
-    if (differs(pair, item.getProduce(), found.getProduce(), true)) {
       patch.produce(item.getProduce());
-      changed = true;
-    } else if (sendAttributes) {
-      patch.produce(item.getProduce());
-    }
-    if (differs(pair, item.getVariety(), found.getVariety(), false)) {
       patch.variety(item.getVariety());
-      changed = true;
-    } else if (sendAttributes) {
-      patch.variety(item.getVariety());
-    }
-    if (differs(pair, item.getCalibre(), found.getCalibre(), false)) {
       patch.calibre(item.getCalibre());
-      changed = true;
-    } else if (sendAttributes) {
-      patch.calibre(item.getCalibre());
-    }
-    if (differs(pair, item.getPackFormat(), found.getPackFormat(), false)) {
       patch.packFormat(item.getPackFormat());
-      changed = true;
-    } else if (sendAttributes) {
-      patch.packFormat(item.getPackFormat());
-    }
-    if (differs(pair, item.getOriginCountry(), found.getOriginCountry(), true)) {
       patch.originCountry(item.getOriginCountry());
-      changed = true;
-    } else if (sendAttributes) {
-      patch.originCountry(item.getOriginCountry());
-    }
-    if ((pair || item.getOrganic() != null) && !Objects.equals(item.getOrganic(), found.getOrganic())) {
       patch.organic(item.getOrganic());
       changed = true;
-    } else if (sendAttributes) {
-      patch.organic(item.getOrganic());
+    } else {
+      // With ERP numbers the attributes are authoritative (null clears); without, null leaves as is.
+      if (differs(pair, item.getProduce(), found.getProduce(), true)) {
+        patch.produce(item.getProduce());
+        changed = true;
+      }
+      if (differs(pair, item.getVariety(), found.getVariety(), false)) {
+        patch.variety(item.getVariety());
+        changed = true;
+      }
+      if (differs(pair, item.getCalibre(), found.getCalibre(), false)) {
+        patch.calibre(item.getCalibre());
+        changed = true;
+      }
+      if (differs(pair, item.getPackFormat(), found.getPackFormat(), false)) {
+        patch.packFormat(item.getPackFormat());
+        changed = true;
+      }
+      if (differs(pair, item.getOriginCountry(), found.getOriginCountry(), true)) {
+        patch.originCountry(item.getOriginCountry());
+        changed = true;
+      }
+      if ((pair || item.getOrganic() != null) && !Objects.equals(item.getOrganic(), found.getOrganic())) {
+        patch.organic(item.getOrganic());
+        changed = true;
+      }
     }
 
     if (item.isDiscontinued() && found.getDiscontinuedAt() == null) {
@@ -282,35 +304,51 @@ public final class ErpSync {
   /**
    * Makes the company for one ERP customer (or supplier, or forwarder) exist and match.
    *
-   * <p>It is looked up by role and ERP code; more than one match is an {@link
-   * AmbiguousLookupException}, since ERP codes are not guaranteed unique. A missing company is
-   * created with that role and code ({@link SyncOutcome#CREATED}); if the create fails with {@code
-   * company_exists} the company is looked up once more and synced as an existing one. An existing
-   * one gets a patch of the name and country when they differ, and of the code when only its case
-   * differs; {@code roles} is never sent, since it replaces the whole list. Other spellings are
-   * added when the company does not know them yet and never removed; adding one makes the outcome
-   * {@link SyncOutcome#UPDATED} (or {@link SyncOutcome#CREATED}). If adding a spelling fails after
-   * the company was written, the result is {@link SyncOutcome#FAILED} but still carries the company.
+   * <p>It is looked up by role and ERP code. If that finds nothing, the code is looked up once more
+   * without the role: a company found that way (a supplier, a company with no roles, the
+   * organization's own company) is never created over or changed, and the item fails with a {@link
+   * SyncValidationException} naming it. ERP codes are unique in the organization and match any of a
+   * company's codes, so more than one match is a safety net: an {@link AmbiguousLookupException}.
+   * A missing company is created with that role and code ({@link SyncOutcome#CREATED}). An existing
+   * one gets a patch of the name and country when they differ; the ERP code and {@code roles} are
+   * never sent. Other spellings are added when the company does not know them yet and never
+   * removed; the item is {@link SyncOutcome#UPDATED} only if a spelling was really added, as the
+   * server folds spellings it already knows. If adding a spelling fails after the company was
+   * written, the result is {@link SyncOutcome#FAILED} but still carries the company.
+   *
+   * <p>If the create fails with {@code company_exists}, the name or one of its spellings already
+   * belongs to a company, and the company is looked up once more by code. This is how a company
+   * Trackberry already knows from documents, but without this ERP code, shows up on the first run:
+   * the error's message names the existing company, so set its ERP code once (in Trackberry, or
+   * with {@code update_company}) and later runs find it.
    */
   public SyncResult<ErpCompany, Company> syncCompany(ErpCompany item) {
-    Objects.requireNonNull(item, "item");
-    Company[] reached = new Company[1];
-    try {
-      return doSyncCompany(item, reached);
-    } catch (TrackberryException e) {
-      return SyncResult.failed(item, reached[0], e);
-    }
+    return runCompany(item, false);
   }
 
-  /** {@link #syncCompany(ErpCompany)} for each item in order; a failed item does not stop the rest. */
+  /**
+   * {@link #syncCompany(ErpCompany)} for each item in order. A failure about one item is recorded
+   * in its result; see the class documentation for the failures that abort the batch instead.
+   */
   public List<SyncResult<ErpCompany, Company>> syncCompanies(List<ErpCompany> items) {
     List<SyncResult<ErpCompany, Company>> results = new ArrayList<>(items.size());
-    for (ErpCompany item : items) results.add(syncCompany(item));
+    for (ErpCompany item : items) results.add(runCompany(item, true));
     return results;
   }
 
+  private SyncResult<ErpCompany, Company> runCompany(ErpCompany original, boolean batch) {
+    Objects.requireNonNull(original, "item");
+    Company[] reached = new Company[1];
+    try {
+      return doSyncCompany(trimmed(original), reached).withItem(original);
+    } catch (TrackberryException e) {
+      if (batch && !recordable(e)) throw e;
+      return SyncResult.failed(original, reached[0], e);
+    }
+  }
+
   private SyncResult<ErpCompany, Company> doSyncCompany(ErpCompany item, Company[] reached) {
-    if (isBlank(item.getErpCode())) {
+    if (item.getErpCode() == null) {
       throw new SyncValidationException("A company needs an erp_code");
     }
 
@@ -318,18 +356,17 @@ public final class ErpSync {
     boolean created = false;
     boolean changed = false;
     if (current == null) {
-      if (isBlank(item.getName())) {
+      if (item.getName() == null) {
         throw new SyncValidationException("A company that does not exist yet needs a name to be created");
       }
       try {
         current = createCompany(buildCreate(item));
         created = true;
-        reached[0] = current;
       } catch (TrackberryException e) {
         if (!"company_exists".equals(e.getCode())) throw e;
         try {
           current = findCompany(item);
-        } catch (AmbiguousLookupException ambiguous) {
+        } catch (AmbiguousLookupException | SyncValidationException notUsable) {
           current = null;
         }
         if (current == null) throw e;
@@ -338,8 +375,8 @@ public final class ErpSync {
     reached[0] = current;
 
     if (!created) {
-      // The generated model starts roles as an empty list, which would be sent as "roles": [] and
-      // wipe the company's roles (PATCH replaces the whole list). Null leaves it out of the body.
+      // roles starts as an empty list in the generated model and would be sent as "roles": [],
+      // wiping the company's roles (PATCH replaces the whole list). Null leaves it out of the body.
       UpdateCompanyRequest patch = new UpdateCompanyRequest().roles(null);
       boolean patched = false;
       if (item.getName() != null && !item.getName().equals(current.getName())) {
@@ -350,12 +387,7 @@ public final class ErpSync {
         patch.country(item.getCountry());
         patched = true;
       }
-      // Only the default code is renamed by erp_code, so touch it only when it is this very code.
-      String stored = current.getErpCode();
-      if (stored != null && stored.equalsIgnoreCase(item.getErpCode()) && !stored.equals(item.getErpCode())) {
-        patch.erpCode(item.getErpCode());
-        patched = true;
-      }
+      // The ERP code is never patched: the server matches it ignoring case and keeps the stored spelling.
       if (patched) {
         current = updateCompany(current.getId(), patch);
         reached[0] = current;
@@ -371,23 +403,42 @@ public final class ErpSync {
     for (String alias : item.getAliases()) {
       String key = normalize(alias);
       if (key.isEmpty() || !known.add(key)) continue;
+      int before = current.getAliases() == null ? 0 : current.getAliases().size();
       Company answer = addAlias(current.getId(), alias);
-      if (answer != null) current = answer;
-      reached[0] = current;
-      changed = true;
+      if (answer != null) {
+        current = answer;
+        reached[0] = current;
+        // The server folds spellings it already knows and answers without adding one.
+        int after = answer.getAliases() == null ? 0 : answer.getAliases().size();
+        if (after > before) changed = true;
+      }
     }
 
     if (created) return SyncResult.created(item, current);
     return changed ? SyncResult.updated(item, current) : SyncResult.unchanged(item, current);
   }
 
+  /** By role and code, then by code alone: a hit without the role is a conflict, never touched. */
   private Company findCompany(ErpCompany item) {
+    Company found = lookupCompany(item.getRole().getValue(), item);
+    if (found != null) return found;
+    Company other = lookupCompany(null, item);
+    if (other != null) {
+      throw new SyncValidationException(
+          "ERP code " + item.getErpCode() + " belongs to company " + other.getId()
+              + ", which is not a " + item.getRole().getValue()
+              + " (a company without that role): nothing was written");
+    }
+    return null;
+  }
+
+  private Company lookupCompany(String role, ErpCompany item) {
     CompanyList page;
     try {
       page =
           companies.listCompanies(
               CompaniesApi.APIListCompaniesRequest.newBuilder()
-                  .role(item.getRole().getValue())
+                  .role(role)
                   .erpCode(item.getErpCode())
                   .limit(LOOKUP_LIMIT)
                   .build());
@@ -398,8 +449,7 @@ public final class ErpSync {
     if (data.size() > 1 || Boolean.TRUE.equals(page.getHasMore())) {
       List<String> ids = new ArrayList<>();
       for (Company c : data) ids.add(c.getId());
-      throw new AmbiguousLookupException(
-          item.getRole().getValue(), "erp_code " + item.getErpCode(), ids);
+      throw new AmbiguousLookupException("company", "erp_code " + item.getErpCode(), ids);
     }
     return data.isEmpty() ? null : data.get(0);
   }
@@ -447,6 +497,16 @@ public final class ErpSync {
   // ----------------------------------------------------------------- helpers
 
   /**
+   * Whether a failure is about the item (recorded in its result and the batch carries on) rather
+   * than something that would fail every item (the batch aborts).
+   */
+  private static boolean recordable(TrackberryException e) {
+    if (e instanceof AmbiguousLookupException || e instanceof SyncValidationException) return true;
+    int status = e.getStatusCode();
+    return status >= 400 && status < 500 && status != 401 && status != 403 && status != 429;
+  }
+
+  /**
    * The generated methods wrap I/O failures and thread interrupts in the checked {@code
    * ApiException}. An interrupt is not an API error: the flag is restored and the sync stops.
    */
@@ -460,19 +520,53 @@ public final class ErpSync {
     return TrackberryException.fromApiException(e);
   }
 
-  private static boolean hasErpNumbers(ErpProduct item) {
-    return !isBlank(item.getErpArticleNumber()) && !isBlank(item.getErpSubArticleNumber());
+  /** The item with every string trimmed and blank ones turned into null; aliases trimmed, blanks dropped. */
+  private static ErpProduct trimmed(ErpProduct p) {
+    return ErpProduct.builder()
+        .sku(trim(p.getSku()))
+        .description(trim(p.getDescription()))
+        .unit(trim(p.getUnit()))
+        .erpArticleNumber(trim(p.getErpArticleNumber()))
+        .erpSubArticleNumber(trim(p.getErpSubArticleNumber()))
+        .produce(trim(p.getProduce()))
+        .variety(trim(p.getVariety()))
+        .calibre(trim(p.getCalibre()))
+        .packFormat(trim(p.getPackFormat()))
+        .originCountry(trim(p.getOriginCountry()))
+        .organic(p.getOrganic())
+        .discontinued(p.isDiscontinued())
+        .build();
   }
 
-  private static boolean isBlank(String value) {
-    return value == null || value.isBlank();
+  private static ErpCompany trimmed(ErpCompany c) {
+    ErpCompany.Builder builder =
+        ErpCompany.builder()
+            .erpCode(trim(c.getErpCode()))
+            .name(trim(c.getName()))
+            .country(trim(c.getCountry()))
+            .role(c.getRole());
+    for (String alias : c.getAliases()) {
+      String trimmed = trim(alias);
+      if (trimmed != null) builder.alias(trimmed);
+    }
+    return builder.build();
+  }
+
+  private static String trim(String value) {
+    if (value == null) return null;
+    String stripped = value.strip();
+    return stripped.isEmpty() ? null : stripped;
+  }
+
+  private static boolean hasErpNumbers(ErpProduct item) {
+    return item.getErpArticleNumber() != null && item.getErpSubArticleNumber() != null;
   }
 
   private static boolean equalsIgnoreCase(String a, String b) {
     return a == null ? b == null : a.equalsIgnoreCase(b);
   }
 
-  /** Lower-cased, with everything but letters and digits removed: how spellings are compared. */
+  /** Lower-cased, with everything but Unicode letters and digits removed: how spellings are compared. */
   static String normalize(String name) {
     return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
   }
