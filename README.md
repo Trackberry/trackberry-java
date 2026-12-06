@@ -182,7 +182,6 @@ try {
 `trackberry.erpSync()` keeps your ERP's articles and customers in Trackberry. Each call looks the record up, creates it if it is missing, patches only the fields that differ, and sends nothing when it already matches, so you can run it on every export. Requests go through the same client as everything else: retries, an `Idempotency-Key` on writes, typed errors.
 
 ```java
-import com.trackberry.CompanyRole;
 import com.trackberry.ErpCompany;
 import com.trackberry.ErpProduct;
 import com.trackberry.SyncResult;
@@ -220,7 +219,7 @@ Company company = customer.throwIfFailed().getEntity();
 
 `syncProducts` and `syncCompanies` take a list, run it one item after the other and return one result per item in the same order. A failure about the item itself (a 400, 404, 409, 422 or other 4xx answer except 401, 403 and 429, a `SyncValidationException`, an `AmbiguousLookupException`) is recorded in that item's result and the batch carries on. A failure that would hit every item aborts the batch by throwing: 401 and 403, a 429 or a 5xx left after the client's retries, a connection failure or timeout left after the retries, an answer that cannot be read, a thread interrupt (`CancellationException`) and a programming error such as a null item. The helpers are idempotent, so running the batch again is safe.
 
-Every input string is trimmed, and a whitespace-only value counts as absent (blank aliases are dropped).
+Every input string is trimmed and its runs of whitespace collapsed to one space (the server does the same to names, SKUs, descriptions and units), and a whitespace-only value counts as absent (blank aliases are dropped). A thread interrupt (`CancellationException`) and a null item throw from the single-item calls too.
 
 Products:
 
@@ -228,7 +227,7 @@ Products:
 - A missing product is created, which needs a `sku`. A discontinued item that does not exist creates nothing (`UNCHANGED`, no product).
 - With ERP numbers, `produce`, `variety`, `calibre`, `packFormat`, `originCountry` and `organic` are the ERP's word: null means "any value" and clears what Trackberry holds. Without them, null leaves the stored value alone. A product found by `sku` that gets ERP numbers (it had none, or other ones) receives all five attributes and `organic` in the same request, as the API requires.
 - `discontinued(true)` flags the product discontinued; a later run without it reinstates it.
-- If the create fails with `product_exists`, a product with that SKU already exists under another key: it is looked up by `sku` once more and synced as an existing one.
+- The SKU is looked up before the create, so `product_exists` means a product with that SKU appeared between the lookup and the create: it is looked up by `sku` once more and synced as an existing one.
 
 Companies:
 
@@ -236,7 +235,7 @@ Companies:
 - If nothing has the role, the code is looked up once more without it. A company found that way (a supplier, a company with no roles, your own company) is never created over or changed: the item fails with a `SyncValidationException` naming its id.
 - A missing company is created with that role and code. An existing one has its name and country patched when they differ. The ERP code and the roles are never sent (the server matches the code ignoring case, and a PATCH of `roles` replaces the whole list).
 - Aliases are other spellings of the name. Missing ones are added and none are ever removed, so a spelling someone added by hand survives. They are compared ignoring case, spaces and punctuation, for any letters. The item counts as `UPDATED` only when the company's aliases really grew: the server folds legal-form spellings ("S.L." and "Sociedad Limitada") and answers without adding one.
-- If the create fails with `company_exists`, the name or one of its spellings already belongs to a company, typically one Trackberry knows from documents but without this ERP code. The error's message names it. Set its ERP code once (in Trackberry, or with `update_company`) and later runs find it.
+- If the create fails with `company_exists`, the name or one of its spellings already belongs to a company, typically one Trackberry knows from documents but without this ERP code. The error's message names it. The company is looked up by code once more; if that finds one without the role, the item fails with the same `SyncValidationException` as above. Set its ERP code once (in Trackberry, or with `update_company`) and later runs find it.
 
 Send the forms Trackberry stores, or every run reports an update: `produce` as the lower-case English name, countries as ISO alpha-2 codes (`PE`, not `Peru`; `UK` is stored as `GB`), and `packFormat` as written in Trackberry (the server compares it by weight, so "6000 g" equals "6 kg").
 

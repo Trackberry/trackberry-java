@@ -19,6 +19,7 @@ import com.trackberry.client.model.UpdateProductRequestErpSubArticleNumber;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.text.Normalizer;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -39,8 +40,8 @@ import java.util.concurrent.CancellationException;
  * <p>Every request goes through the client's HTTP layer, so it has the retries, the automatic
  * {@code Idempotency-Key} on writes, the pinned {@code Trackberry-Version} and the typed errors.
  *
- * <p>Every input string is trimmed before it is compared or sent, and a whitespace-only value counts
- * as absent. Send the forms the API stores, or every run reports an update: {@code produce} as the
+ * <p>Every input string is trimmed and its runs of whitespace collapsed to one space (as the server does)
+ * before it is compared or sent, and a whitespace-only value counts as absent. Send the forms the API stores, or every run reports an update: {@code produce} as the
  * lower-case English name, countries as ISO alpha-2 codes ({@code GB}, not {@code UK}, which is
  * stored as {@code GB}), and {@code packFormat} as written in Trackberry (the server compares it by
  * weight, so "6000 g" equals "6 kg"). Aliases are compared ignoring case, spaces and punctuation,
@@ -51,6 +52,8 @@ import java.util.concurrent.CancellationException;
  * authentication or permission error or a connection failure: the result is {@link
  * SyncOutcome#FAILED} and carries the error and, when the record had been found or written before
  * the failure, that record. Call {@link SyncResult#throwIfFailed()} to get an exception instead.
+ * A thread interrupt (a {@link CancellationException}) and a programming error such as a null item
+ * still throw from the single-item calls too.
  *
  * <p>The batch calls run the items one after the other and return one result per input, in order.
  * A failure about the item itself is recorded in its result and the batch carries on: a 400, 404,
@@ -86,8 +89,9 @@ public final class ErpSync {
    * Giving ERP numbers to a product that lacks them (found by SKU) sends all five attributes and
    * {@code organic} too, as the API requires.
    *
-   * <p>If the create fails with {@code product_exists} (a product with that SKU exists under
-   * another key), the product is looked up by SKU once more and synced as an existing one.
+   * <p>The SKU is looked up before the create, so {@code product_exists} here means a product with
+   * that SKU appeared between the lookup and the create. The product is then looked up by SKU once
+   * more and synced as an existing one.
    */
   public SyncResult<ErpProduct, Product> syncProduct(ErpProduct item) {
     return runProduct(item, false);
@@ -366,7 +370,7 @@ public final class ErpSync {
         if (!"company_exists".equals(e.getCode())) throw e;
         try {
           current = findCompany(item);
-        } catch (AmbiguousLookupException | SyncValidationException notUsable) {
+        } catch (AmbiguousLookupException notUsable) {
           current = null;
         }
         if (current == null) throw e;
@@ -554,7 +558,8 @@ public final class ErpSync {
 
   private static String trim(String value) {
     if (value == null) return null;
-    String stripped = value.strip();
+    // The server squishes whitespace in names, SKUs, descriptions and units: collapse runs here too.
+    String stripped = value.strip().replaceAll("\\s+", " ");
     return stripped.isEmpty() ? null : stripped;
   }
 
@@ -568,6 +573,7 @@ public final class ErpSync {
 
   /** Lower-cased, with everything but Unicode letters and digits removed: how spellings are compared. */
   static String normalize(String name) {
-    return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    if (name == null) return "";
+    return Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
   }
 }

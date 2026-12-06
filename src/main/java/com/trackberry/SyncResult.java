@@ -57,7 +57,8 @@ public final class SyncResult<I, T> {
   /**
    * The product or company as Trackberry has it now, or null: nothing exists for a discontinued
    * product that was never created, and a failure before any lookup found one has none. A failed
-   * result still carries the company when it was created or updated before an alias could not be
+   * result still carries the record it had reached: the product or company that was found when
+   * its PATCH failed, or the company that was created or updated before an alias could not be
    * added.
    */
   public T getEntity() {

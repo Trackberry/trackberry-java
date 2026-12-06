@@ -676,6 +676,86 @@ class ErpSyncTest {
 
     assertEquals(SyncOutcome.FAILED, result.getOutcome());
     assertEquals("company_exists", result.getError().getCode());
+    assertEquals(5, server.requests.size());
+  }
+
+  @Test
+  void aCompanyExistsErrorWhoseCodeBelongsToACompanyWithoutTheRoleFailsWithTheConflict() {
+    String supplier = company("cmp_9", "Sample Growers", ",\"roles\":[\"supplier\"],\"erp_code\":\"C-1001\"");
+    server.answer(
+        json(200, companyList(false)), json(200, companyList(false)),
+        error(400, "invalid_request_error", "company_exists", "exists"),
+        json(200, companyList(false)), json(200, companyList(false, supplier)));
+
+    SyncResult<ErpCompany, Company> result =
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").name("Acme Produce").build());
+
+    assertEquals(SyncOutcome.FAILED, result.getOutcome());
+    assertInstanceOf(SyncValidationException.class, result.getError());
+    assertTrue(result.getError().getMessage().contains("cmp_9"), result.getError().getMessage());
+    assertEquals(5, server.requests.size());
+  }
+
+  @Test
+  void aDecomposedAliasMatchesAStoredPrecomposedOne() {
+    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[\"Pe\u00f1a Frutas\"]");
+    server.answer(json(200, companyList(false, stored)));
+
+    SyncResult<ErpCompany, Company> result =
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").alias("Pen\u0303a Frutas").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
+    assertEquals(1, server.requests.size());
+  }
+
+  @Test
+  void innerWhitespaceRunsAreCollapsedLikeTheServerDoes() {
+    String stored = company("cmp_1", "Acme Produce Ltd", ",\"erp_code\":\"C-1001\",\"aliases\":[]");
+    server.answer(json(200, companyList(false, stored)));
+
+    SyncResult<ErpCompany, Company> company =
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").name("Acme   Produce \t Ltd").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, company.getOutcome());
+    assertEquals(1, server.requests.size());
+
+    String avocado = product("prd_7", "HASS-1", ",\"description\":\"Hass avocado\",\"discontinued_at\":null");
+    server.answer(json(200, productList(false, avocado)));
+
+    SyncResult<ErpProduct, Product> product =
+        sync.syncProduct(ErpProduct.builder().sku("HASS-1").description("Hass  avocado").build());
+
+    assertEquals(SyncOutcome.UNCHANGED, product.getOutcome());
+    assertEquals(2, server.requests.size());
+  }
+
+  @Test
+  void aBatchAbortsOnA500() {
+    server.answer(error(500, "api_error", "internal_error", "boom"));
+    ErpSync noRetries = Trackberry.builder().token("tb_test_token").baseUrl(server.baseUrl()).maxRetries(0).build().erpSync();
+
+    assertThrows(TrackberryException.class, () -> noRetries.syncProducts(List.of(
+        ErpProduct.builder().sku("A-1").build(), ErpProduct.builder().sku("B-2").build())));
+    assertEquals(1, server.requests.size());
+  }
+
+  @Test
+  void aBatchAbortsOnA403() {
+    server.answer(error(403, "permission_error", "insufficient_scope", "read only"));
+
+    assertThrows(PermissionException.class, () -> sync.syncProducts(List.of(
+        ErpProduct.builder().sku("A-1").build(), ErpProduct.builder().sku("B-2").build())));
+    assertEquals(1, server.requests.size());
+  }
+
+  @Test
+  void aBatchAbortsOnA429LeftAfterTheRetries() {
+    server.answer(error(429, "rate_limit_error", "rate_limited", "slow down"));
+    ErpSync noRetries = Trackberry.builder().token("tb_test_token").baseUrl(server.baseUrl()).maxRetries(0).build().erpSync();
+
+    assertThrows(RateLimitException.class, () -> noRetries.syncProducts(List.of(
+        ErpProduct.builder().sku("A-1").build(), ErpProduct.builder().sku("B-2").build())));
+    assertEquals(1, server.requests.size());
   }
 
   @Test
