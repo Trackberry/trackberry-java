@@ -5,11 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import com.trackberry.client.ApiResponse;
 import com.trackberry.client.api.ShipmentActionsApi;
 import com.trackberry.client.api.ShipmentsApi;
+import com.trackberry.client.model.Company;
 import com.trackberry.client.model.ErpConsignment;
 import com.trackberry.client.model.ErpConsignmentGroup;
 import com.trackberry.client.model.ErpConsignmentLine;
 import com.trackberry.client.model.ErpConsignmentLinesInner;
 import com.trackberry.client.model.ErpExport;
+import com.trackberry.client.model.Product;
 import com.trackberry.client.model.RecordErpExportRequest;
 import com.trackberry.client.model.Shipment;
 import com.trackberry.client.model.ShipmentErpReadyRequest;
@@ -78,6 +80,37 @@ class ReadmeExamplesTest {
         .maxRetryAfter(Duration.ofSeconds(120))
         .build();
     boolean sandbox = trackberry.isSandbox();
+  }
+
+  @SuppressWarnings("unused")
+  static void keepingInSync(Trackberry trackberry) {
+    List<SyncResult<ErpProduct, Product>> products = trackberry.erpSync().syncProducts(List.of(
+        ErpProduct.builder()
+            .sku("PEAR-11049-21")
+            .description("Pears, class I")
+            .erpArticleNumber("11049")
+            .erpSubArticleNumber("21")
+            .produce("pear")
+            .originCountry("PE")
+            .build(),
+        ErpProduct.builder().sku("PEAR-OLD").discontinued(true).build()));
+
+    for (SyncResult<ErpProduct, Product> result : products) {
+      if (result.isFailed()) {
+        System.out.println(result.getItem() + " failed: " + result.getError().getMessage());
+      } else {
+        System.out.println(result.getItem() + " " + result.getOutcome());
+      }
+    }
+
+    SyncResult<ErpCompany, Company> customer = trackberry.erpSync().syncCompany(
+        ErpCompany.builder()
+            .erpCode("C-1001")
+            .name("Acme Produce")
+            .country("ES")
+            .alias("Acme Produce S.L.")
+            .build());
+    Company company = customer.throwIfFailed().getEntity();
   }
 
   @SuppressWarnings("unused")

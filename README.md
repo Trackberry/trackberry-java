@@ -177,6 +177,62 @@ try {
 
 `rawBody` is the body as a `String` or, safest, as the `byte[]` you received. `headers` is a `Map<String, String>` of the request's headers (names are matched ignoring case). Deliveries older or newer than 5 minutes are refused; pass a `Duration` as a fourth argument to change that. `event.typed()` returns the generated model of the event's type, or empty for a type added to the API after your release (read it with `event.getJson()`). Use `event.getId()` to drop duplicates: retries keep the same id.
 
+## Keeping articles and customers in sync
+
+`trackberry.erpSync()` keeps your ERP's articles and customers in Trackberry. Each call looks the record up, creates it if it is missing, patches only the fields that differ, and sends nothing when it already matches, so you can run it on every export. Requests go through the same client as everything else: retries, an `Idempotency-Key` on writes, typed errors.
+
+```java
+import com.trackberry.CompanyRole;
+import com.trackberry.ErpCompany;
+import com.trackberry.ErpProduct;
+import com.trackberry.SyncResult;
+
+List<SyncResult<ErpProduct, Product>> products = trackberry.erpSync().syncProducts(List.of(
+    ErpProduct.builder()
+        .sku("PEAR-11049-21")
+        .description("Pears, class I")
+        .erpArticleNumber("11049")
+        .erpSubArticleNumber("21")
+        .produce("pear")
+        .originCountry("PE")
+        .build(),
+    ErpProduct.builder().sku("PEAR-OLD").discontinued(true).build()));
+
+for (SyncResult<ErpProduct, Product> result : products) {
+  if (result.isFailed()) {
+    System.out.println(result.getItem() + " failed: " + result.getError().getMessage());
+  } else {
+    System.out.println(result.getItem() + " " + result.getOutcome());   // CREATED, UPDATED or UNCHANGED
+  }
+}
+
+SyncResult<ErpCompany, Company> customer = trackberry.erpSync().syncCompany(
+    ErpCompany.builder()
+        .erpCode("C-1001")
+        .name("Acme Produce")
+        .country("ES")
+        .alias("Acme Produce S.L.")
+        .build());
+Company company = customer.throwIfFailed().getEntity();
+```
+
+`syncProduct` and `syncCompany` do one item and return a `SyncResult` (the outcome, the product or company as Trackberry has it now, the error when it failed, and the item you passed); `throwIfFailed()` turns a failure into an exception. `syncProducts` and `syncCompanies` take a list, run it one item after the other, return one result per item in the same order, and carry on after a failed item. A thread interrupt is not swallowed: it stops the batch with a `CancellationException`.
+
+Products:
+
+- A product is found by both ERP numbers (`erpArticleNumber` and `erpSubArticleNumber`), or by `sku` when it has none. An item needs one or the other; one ERP number without the other is invalid and fails without a request. Discontinued products are found too.
+- A missing product is created. A discontinued item that does not exist creates nothing (`UNCHANGED`, no product).
+- With ERP numbers, `produce`, `variety`, `calibre`, `packFormat`, `originCountry` and `organic` are the ERP's word: null means "any value" and clears what Trackberry holds. Without them, null leaves the stored value alone. Send `produce` as the lower-case English name and `originCountry` as the ISO alpha-2 code (`PE`, not `Peru`), the forms the API stores, or every run reports an update.
+- `discontinued(true)` flags the product discontinued; a later run without it reinstates it.
+
+Companies:
+
+- A company is found by role and ERP code; the role is `CompanyRole.CUSTOMER` unless you set another (`CompanyRole.SUPPLIER` works the same way).
+- A missing company is created with that role. An existing one has its name and country patched when they differ. Its roles are never touched.
+- Aliases are other spellings of the name. Missing ones are added and none are ever removed, so a spelling someone added by hand survives. They are compared ignoring case, spaces and punctuation.
+
+A lookup that matches more than one product or company writes nothing and fails with an `AmbiguousLookupException` (code `ambiguous_lookup`) naming the ids in `getMatchingIds()`: ERP codes are not guaranteed unique, and a discontinued product can share its ERP numbers with an active one. Resolve it in Trackberry and run again. A failure before anything was sent, such as a company without an ERP code, is a `SyncValidationException` (code `invalid_sync_item`). If a create loses a race (`product_exists`, `company_exists`), the record is looked up once more and synced as an existing one.
+
 ## Sandbox
 
 An ERP sandbox organization holds seeded test data and never reaches outside Trackberry. `trackberry.isSandbox()` says whether the token belongs to one (it asks the API once, then remembers). Webhook events from a sandbox have `livemode: false` (`event.isSandbox()`), and their deliveries carry the header `Trackberry-Sandbox: true`.

@@ -94,6 +94,7 @@ public final class Trackberry {
   private final SpecificationApi specification;
   private final WarehouseApi warehouse;
   private final WebhooksApi webhooks;
+  private final ErpSync erpSync;
 
   private Trackberry(ApiClient apiClient, String apiVersion) {
     this.apiClient = apiClient;
@@ -120,6 +121,7 @@ public final class Trackberry {
     this.specification = new SpecificationApi(apiClient);
     this.warehouse = new WarehouseApi(apiClient);
     this.webhooks = new WebhooksApi(apiClient);
+    this.erpSync = new ErpSync(this.productsAndOrders, this.companies);
   }
 
   public static Builder builder() {
@@ -239,6 +241,14 @@ public final class Trackberry {
   /** The Webhooks operations. */
   public WebhooksApi webhooks() {
     return webhooks;
+  }
+
+  /**
+   * The ERP sync helpers: keep articles and customers in Trackberry with one idempotent call each;
+   * see {@link ErpSync}.
+   */
+  public ErpSync erpSync() {
+    return erpSync;
   }
 
   /**
