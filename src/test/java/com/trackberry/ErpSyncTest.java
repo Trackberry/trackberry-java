@@ -546,11 +546,11 @@ class ErpSyncTest {
 
   @Test
   void anAliasThatDiffersOnlyByCaseOfNonAsciiLettersSendsNothing() {
-    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[\"Pe\u00f1a Frutas\"]");
+    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[\"Pe\u00f1a Example Fruit\"]");
     server.answer(json(200, companyList(false, stored)));
 
     SyncResult<ErpCompany, Company> result =
-        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").alias("PE\u00d1A FRUTAS").build());
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").alias("PE\u00d1A EXAMPLE FRUIT").build());
 
     assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
     assertEquals(1, server.requests.size());
@@ -698,11 +698,11 @@ class ErpSyncTest {
 
   @Test
   void aDecomposedAliasMatchesAStoredPrecomposedOne() {
-    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[\"Pe\u00f1a Frutas\"]");
+    String stored = company("cmp_1", "Acme Produce", ",\"erp_code\":\"C-1001\",\"aliases\":[\"Pe\u00f1a Example Fruit\"]");
     server.answer(json(200, companyList(false, stored)));
 
     SyncResult<ErpCompany, Company> result =
-        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").alias("Pen\u0303a Frutas").build());
+        sync.syncCompany(ErpCompany.builder().erpCode("C-1001").alias("Pen\u0303a Example Fruit").build());
 
     assertEquals(SyncOutcome.UNCHANGED, result.getOutcome());
     assertEquals(1, server.requests.size());
