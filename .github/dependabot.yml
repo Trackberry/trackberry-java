@@ -25,6 +25,12 @@ updates:
         patterns:
           - "org.apache.maven.plugins:*"
           - "org.sonatype.central:*"
+      maven:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
 
   # The Prism mock the smoke test runs against.
   - package-ecosystem: npm
@@ -36,6 +42,10 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     commit-message:
