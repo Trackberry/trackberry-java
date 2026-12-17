@@ -99,20 +99,20 @@ public final class ErpWorker {
       state.save();
     }
     Set<String> looked = new HashSet<>();
-    boolean clean = true;
+    boolean retried = false;
     try {
       // On the first run there is no cursor and no updated_after: everything waiting is imported.
       for (Shipment shipment : list(List.of("ready", "changed_since_export"), state.workCursor())) {
         looked.add(shipment.getId());
         // Skip a shipment only when this exact version was processed. Never by id alone.
         if (shipment.getUpdatedAt().toInstant().toString().equals(state.seen(shipment.getId()))) continue;
-        clean &= attempt(shipment.getId(), shipment) != Outcome.RETRY;
+        retried |= attempt(shipment.getId(), shipment) == Outcome.RETRY;
       }
       // Then the shipments we owe an answer: the server does not always move updated_at when what
       // we wait for happens (an admin confirms corrected figures, a blocking check clears), so
       // listing alone would never show them again.
       for (String id : List.copyOf(state.waiting())) {
-        if (looked.add(id)) clean &= attempt(id, null) != Outcome.RETRY;
+        if (looked.add(id)) retried |= attempt(id, null) == Outcome.RETRY;
       }
     } catch (AuthenticationException | PermissionException e) {
       throw e;
@@ -123,13 +123,12 @@ public final class ErpWorker {
       LOG.log(Level.WARNING, "The list failed, work pass stopped, cursor unchanged: {0}", describe(e));
       return false;
     }
-    // A Retry holds the cursor as well as sitting in `waiting`: simplest correct form, and the
-    // next pass lists the same shipments again (those already done are skipped by `seen`).
-    if (clean) {
-      state.advanceWorkCursor(startedAt);
-      state.save();
-    }
-    return clean;
+    // The pass finished, so the cursor moves, Retry or not: a shipment to retry is in `waiting`
+    // (saved before this point), so it does not need the cursor held. Holding it would make one
+    // permanent failure lengthen every later list and keep `seen` from ever being pruned.
+    state.advanceWorkCursor(startedAt);
+    state.save();
+    return !retried;
   }
 
   /** Works on one shipment and records the outcome. Never throws for one shipment's trouble. */

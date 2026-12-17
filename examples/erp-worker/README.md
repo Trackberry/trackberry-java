@@ -37,7 +37,7 @@ The work poll lists the shipments whose `erp_status` is `ready` or `changed_sinc
 2. Otherwise read the consignment, validate it, and report every error at once with `report_erp_import_failed` (nothing is created: a shipment is imported whole or not at all).
 3. Create or update the record in one transaction, then call `record_erp_export` with the `figures_version` that was read and the ERP's reference.
 
-The cursor moves forward only after a pass that finished with nothing to retry, and the state is saved after each shipment, so a crash loses little. The code comments say why for each case: a shipment that is not ready yet, one corrected while it was being imported, one Trackberry says was exported but the ERP has no record of (a person decides, it is never created again), one that was deleted.
+The cursor moves forward after every pass that finished (a shipment to retry is kept by id in the state, so it does not hold the cursor), and the state is saved after each shipment, so a crash loses little. The code comments say why for each case: a shipment that is not ready yet, one corrected while it was being imported, one Trackberry says was exported but the ERP has no record of (a person decides, it is never created again), one that was deleted.
 
 `record_erp_export` is called without an `Idempotency-Key` of your own, on purpose. Trackberry keeps the first answer to a key for 24 hours, errors included, so a key built from the shipment and the figures version would keep replaying `erp_not_ready` after someone confirmed the shipment, and would replay an old success when the figures go from A to B and back to A. The call is already safe to repeat, and the client gives every call its own key for its own retries.
 
@@ -86,4 +86,4 @@ curl -X POST https://trackberry.com/api/v1/shipments/shp_812/simulations \
 - Under explicit sign-off, the ERP gets a correction before the admin confirms it. Agree with the customer whether `Erp.update` should wait.
 - What to do when goods have been received and the figures change is a rule to agree with your customer. The example overwrites; a real ERP should show the changed quantities to a person (see `Erp.update`).
 - The demo ERP is not a database: it rewrites a whole file on every change.
-- Stopping: Ctrl+C or SIGTERM lets the pass in progress finish (up to 30 seconds), then the process exits. A refused token (401, 403) ends it with exit code 1.
+- Stopping: Ctrl+C or SIGTERM lets the pass in progress finish (up to 30 seconds), then the process exits with the JVM's usual code for a signal (143 for SIGTERM). A refused token (401, 403) ends it with exit code 1.

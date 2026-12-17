@@ -315,7 +315,7 @@ class ErpWorkerTest {
         .on("GET", consignmentPath("shp_1"), error(503, "api_error", "unavailable"));
 
     assertFalse(worker.workPoll());
-    assertEquals(Instant.parse("2026-12-10T09:00:00Z"), state.workCursor()); // kept at its previous, non-null value
+    assertEquals(T0, state.workCursor()); // the pass finished: the cursor moves, shp_1 waits by id
     assertEquals(1, server.to("POST", exportPath("shp_2")).size()); // the other shipment was still imported
 
     // Next pass (from the state on disk, as after a restart): the server is back. shp_2 is listed again (cursor unchanged) but is skipped.
@@ -468,7 +468,7 @@ class ErpWorkerTest {
 
     assertFalse(worker.workPoll()); // a Retry: --once would exit 1
 
-    assertEquals(Instant.parse("2026-12-10T09:00:00Z"), state.workCursor());
+    assertEquals(T0, state.workCursor()); // a Retry does not hold the cursor: it is in waiting
     assertNull(state.seen("shp_1"));
     assertTrue(state.waiting().contains("shp_1"));
   }
@@ -519,7 +519,7 @@ class ErpWorkerTest {
   }
 
   @Test
-  void oneFailingShipmentDoesNotStopTheNextAndThePassRetriesOnlyIt() throws Exception {
+  void oneFailingShipmentDoesNotStopTheNextAndIsRetriedByIdFromWaiting() throws Exception {
     state.advanceWorkCursor(Instant.parse("2026-12-10T09:00:00Z"));
     state.save();
     server.on("GET", LIST, json(200, list(false, ready("shp_2"), ready("shp_1"))))
@@ -530,15 +530,22 @@ class ErpWorkerTest {
     reload();
     assertFalse(worker.workPoll());
     assertTrue(stored("shp_1").recorded()); // the second was still imported
-    assertEquals(Instant.parse("2026-12-10T09:00:00Z"), stateFromDisk().workCursor());
+    assertEquals(T0, stateFromDisk().workCursor()); // the cursor advanced
+    assertEquals(Set.of("shp_2"), stateFromDisk().waiting());
 
-    server.on("GET", consignmentPath("shp_2"), json(200, consignment("shp_2", "ready", "fv_2", line("pln_1", "A1", "01", 10))))
+    // The next pass lists nothing: the first is retried by id.
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_2", json(200, ready("shp_2")))
+        .on("GET", consignmentPath("shp_2"), json(200, consignment("shp_2", "ready", "fv_2", line("pln_1", "A1", "01", 10))))
         .on("POST", exportPath("shp_2"), json(200, export("shp_2", "exported")));
+    clock.now = T0.plusSeconds(300);
     reload();
     assertTrue(worker.workPoll());
 
     assertEquals(1, server.to("GET", consignmentPath("shp_1")).size()); // not again
     assertEquals(2, server.to("GET", consignmentPath("shp_2")).size());
+    assertTrue(stored("shp_2").recorded());
+    assertEquals(Set.of(), stateFromDisk().waiting());
     assertEquals(clock.now, stateFromDisk().workCursor());
   }
 
@@ -656,7 +663,7 @@ class ErpWorkerTest {
     assertFalse(worker.workPoll());
 
     assertTrue(state.waiting().contains("shp_1"));
-    assertNull(state.workCursor());
+    assertEquals(T0, state.workCursor());
   }
 
   @Test
