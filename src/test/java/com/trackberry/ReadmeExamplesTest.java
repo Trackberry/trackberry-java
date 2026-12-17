@@ -62,7 +62,7 @@ class ReadmeExamplesTest {
             .erpReference("PO-2026-0412"))
         .build();
     ErpExport recorded = trackberry.shipmentActions().recordErpExport(export);
-    trackberry.shipmentActions().recordErpExport(export, Map.of("Idempotency-Key", "export-shp_812-fv_3"));
+    trackberry.shipmentActions().recordErpExport(export, Map.of("Idempotency-Key", "6f1c2b7e-3a54-4c8e-9d0a-5b7e1f2a9c43"));
     ApiResponse<ErpExport> response = trackberry.shipmentActions().recordErpExportWithHttpInfo(export);
     boolean replayed = Idempotency.isReplayed(response);
 

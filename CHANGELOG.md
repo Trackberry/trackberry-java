@@ -2,6 +2,11 @@
 
 Releases follow [semantic versioning](https://semver.org): tag `v0.1.0` publishes `0.1.0` to Maven Central. Below 1.0, a minor version adds or changes generated code and a patch version only fixes; from 1.0, a major version is a breaking change or a new pinned API version. Each entry names the API version the release pins (`Trackberry-Version`); a release that moves the pin starts with "Breaking".
 
+## Unreleased
+
+- New: `examples/erp-worker`, a reference ERP sync worker as a standalone Maven project (not part of the published jar). It polls for shipments that are ready or changed after an import, validates them against your ERP, reports every import error in one call, records the export with the figures version it imported, keeps dates up to date, and survives restarts and partial failures. It runs against an ERP sandbox with a demo ERP kept in a JSON file, so you can try every case with nothing installed, and `Erp` is the one interface to replace. CI installs the library and runs the example's tests against it.
+- Docs: the README no longer suggests an idempotency key built from the shipment and the figures version for `recordErpExport`. Trackberry keeps the first answer to a key for 24 hours, errors included, so such a key keeps replaying `erp_not_ready` after the shipment is confirmed and replays an old success when the figures go from A to B and back to A. The call is safe to repeat without one, and the client gives every call its own key for its own retries. No change to the library's behavior.
+
 ## 0.2.0 (2026-12-06)
 
 Pins API version `2026-10-01` (the spec of the trackberry commit in `openapi/SOURCE`).

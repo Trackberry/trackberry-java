@@ -1,0 +1,4 @@
+target/
+# What the demo writes in the directory you run it from.
+demo-erp.json
+worker-state.json
