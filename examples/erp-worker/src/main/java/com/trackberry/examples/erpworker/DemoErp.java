@@ -25,7 +25,11 @@ public final class DemoErp implements Erp {
   }
 
   private Data load() {
-    return Json.read(file, Data.class, new Data(0, new LinkedHashMap<>()));
+    Data data = Json.read(file, Data.class, new Data(0, new LinkedHashMap<>()));
+    if (data.records() == null) {
+      throw new java.io.UncheckedIOException("Cannot read " + file + " (no \"records\")", new java.io.IOException("no records"));
+    }
+    return data;
   }
 
   @Override

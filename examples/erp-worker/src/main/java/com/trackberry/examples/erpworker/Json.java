@@ -25,7 +25,9 @@ final class Json {
   static <T> T read(Path file, Class<T> type, T whenMissing) {
     if (!Files.exists(file)) return whenMissing;
     try {
-      return MAPPER.readValue(file.toFile(), type);
+      T value = MAPPER.readValue(file.toFile(), type);
+      if (value == null) throw new IOException("the file holds null");
+      return value;
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + file + " (" + e.getMessage().lines().findFirst().orElse("") + ")", e);
     }

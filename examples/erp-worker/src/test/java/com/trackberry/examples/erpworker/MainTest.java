@@ -111,4 +111,22 @@ class MainTest {
 
     assertEquals(1, run(env(), once()));
   }
+
+  @Test
+  void aStateOrDemoFileWithWrongContentStopsWithAMessageNamingIt() throws Exception {
+    for (String file : new String[] {"state.json", "erp.json"}) {
+      for (String content : new String[] {"null", "{}", "{\"workCursor\":\"yesterday\"}"}) {
+        if (file.equals("state.json") && content.equals("{}")) continue; // an empty state is a first run
+        Files.writeString(dir.resolve("state.json"), "{}");
+        Files.writeString(dir.resolve("erp.json"), "{\"counter\":0,\"records\":{}}");
+        Files.writeString(dir.resolve(file), content);
+        stderr.reset();
+
+        assertEquals(1, run(env(), once()), file + " " + content);
+
+        assertTrue(errors().contains(file), errors());
+        assertTrue(!errors().contains("Exception"), errors());
+      }
+    }
+  }
 }

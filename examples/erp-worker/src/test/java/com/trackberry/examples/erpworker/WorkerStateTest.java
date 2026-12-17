@@ -58,4 +58,23 @@ class WorkerStateTest {
     assertEquals("2026-12-10T09:55:00Z", state.seen("edge"));
     assertTrue(state.seen("recent") != null);
   }
+
+  @Test
+  void validJsonWithWrongContentIsRejectedNamingTheFile() throws IOException {
+    for (String content : new String[] {"null", "{\"workCursor\":\"yesterday\"}", "{\"seen\":{\"shp_1\":\"x\"}}", "{\"workCursor\":"}) {
+      Path file = dir.resolve("bad.json");
+      Files.writeString(file, content);
+      java.io.UncheckedIOException e = org.junit.jupiter.api.Assertions.assertThrows(
+          java.io.UncheckedIOException.class, () -> WorkerState.load(file), content);
+      assertTrue(e.getMessage().contains("bad.json"), e.getMessage());
+    }
+  }
+
+  @Test
+  void anEmptyObjectIsAFirstRun() throws IOException {
+    Path file = dir.resolve("state.json");
+    Files.writeString(file, "{}");
+
+    assertNull(WorkerState.load(file).workCursor());
+  }
 }

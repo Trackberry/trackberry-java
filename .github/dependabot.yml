@@ -38,6 +38,9 @@ updates:
     directory: /examples/erp-worker
     schedule:
       interval: weekly
+    # trackberry.version is raised by hand when a release ships, never by a bot.
+    ignore:
+      - dependency-name: "com.trackberry:trackberry-java"
     commit-message:
       prefix: "build(examples)"
     groups:

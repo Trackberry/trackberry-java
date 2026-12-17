@@ -135,6 +135,7 @@ public final class Main {
       boolean sandbox = false;
       Instant nextDates = clock.instant();
       do {
+        if (stop.getCount() == 0) break; // asked to stop before (or between) passes
         try {
           // Checked until it succeeds: a network error or a 5xx at startup is tried again next interval.
           if (!sandbox) {
@@ -142,6 +143,7 @@ public final class Main {
             sandbox = true;
           }
           worker.workPoll();
+          if (stop.getCount() == 0) break;
           if (!clock.instant().isBefore(nextDates)) {
             worker.datesPoll();
             nextDates = clock.instant().plus(DATES_EVERY);

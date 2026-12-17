@@ -27,6 +27,10 @@ final class Fixtures {
         + ",\"effective_eta\":\"" + eta + "\",\"etd\":\"" + etd + "\"}";
   }
 
+  static String archived(String shipmentJson) {
+    return "{\"archived\":true," + shipmentJson.substring(1);
+  }
+
   static String list(boolean hasMore, String... shipments) {
     return "{\"object\":\"list\",\"data\":[" + String.join(",", shipments) + "],\"has_more\":" + hasMore + "}";
   }

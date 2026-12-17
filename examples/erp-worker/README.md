@@ -41,7 +41,7 @@ The cursor moves forward after every pass that finished (a shipment to retry is 
 
 `record_erp_export` is called without an `Idempotency-Key` of your own, on purpose. Trackberry keeps the first answer to a key for 24 hours, errors included, so a key built from the shipment and the figures version would keep replaying `erp_not_ready` after someone confirmed the shipment, and would replay an old success when the figures go from A to B and back to A. The call is already safe to repeat, and the client gives every call its own key for its own retries.
 
-Errors: the client retries 429 (waiting for `Retry-After`), 502, 503, 504, timeouts and a key still in progress; it does not retry a 500. A 401 or 403 stops the worker with a non-zero exit. One bad shipment never blocks the rest: any error about it (a 4xx, a 5xx, a timeout, an exception from your `Erp`) is logged with the shipment id, its code and request id, and retried at the next pass. A pass ends early, with the cursor unchanged, when the list fails, on a 429, or when 3 shipments in a row fail on the server or the network. Shipments we owe an answer for are kept in the state and looked at every pass.
+Errors: the client retries 429 (waiting for `Retry-After`), 502, 503, 504, timeouts and a key still in progress; it does not retry a 500. A 401 or 403 stops the worker with a non-zero exit. One bad shipment never blocks the rest: any error about it (a 4xx, a 5xx, a timeout, an exception from your `Erp`) is logged with the shipment id, its code and request id, and retried at the next pass. A pass ends early, with the cursor unchanged, when the list fails, on a 429, or when 3 shipments in a row fail with a 5xx, a timeout or a network failure. Shipments we owe an answer for are kept in the state and looked at every pass.
 
 ## Replace the demo ERP
 
@@ -56,12 +56,12 @@ An ERP sandbox starts with a sample shipment for each case; their references sta
 | `SBX-READY` | ready, with a supplier ERP code | Imported: record created, export recorded. |
 | `SBX-USD` | ready, with a supplier ERP code | Imported. |
 | `SBX-GROUPED`, `SBX-MIXED` | ready, no supplier | Reported at once as `unknown_supplier` (nothing is created), so they turn into `erp_failed` and drop out of the list. |
-| `SBX-NOT-READY` | needs review (a line has no article numbers) | Never listed. Simulate `sub_article_mapping` on it: it becomes ready, and, having no supplier, is then reported as `unknown_supplier`. |
+| `SBX-NOT-READY` | needs review (a line has no article numbers) | Never listed. Simulate `sub_article_mapping` on it: under automatic sign-off it becomes ready (under explicit sign-off it waits for an admin's confirmation), and, having no supplier, is then reported as `unknown_supplier`. |
 | `SBX-FAILED` | `erp_failed` | Not listed. |
 | `SBX-EXPORTED` | exported, ERP reference set | Not listed in the work poll. The dates poll has no record of it and skips it. |
 | `SBX-CHANGED`, `SBX-CORRECTED-PL` | changed after export | The ERP has no record: the worker logs a warning and creates nothing, because creating it could duplicate a shipment a person already has. |
 
-A line with no article may keep a shipment in `needs_review`, where it is never listed: so the worker cannot be shown `unknown_article` by a sample. Reset the sample data (the customer's admin chooses **Reset the sample data**) to start over; the shipments come back with new ids, and delete `erp-worker-state.json` and `demo-erp.json` with it.
+A line with no article may keep a shipment in `needs_review`, where it is never listed: so the worker cannot be shown `unknown_article` by a sample. To start over, have the customer's admin choose **Reset the sample data** (the shipments come back with new ids) AND delete both `erp-worker-state.json` and `demo-erp.json`.
 
 Then, with `SBX-READY` imported:
 
@@ -76,13 +76,14 @@ curl -X POST https://trackberry.com/api/v1/shipments/shp_812/simulations \
 
 ## The state file
 
-`erp-worker-state.json` holds the two cursors, the shipments already processed, and `waiting`: the ids we owe Trackberry an answer for, looked at every pass (the server does not always move `updated_at` when an admin confirms figures, so listing alone would not show them). Deleting it is safe while the ERP keeps its records: they carry the shipment id, so the next run finds them and only tells Trackberry what is missing. Deleting `demo-erp.json` is not safe for shipments already exported: the worker would no longer know the ERP has them. An unreadable file of either kind stops the program with a message naming it.
+`erp-worker-state.json` holds the two cursors, the shipments already processed, and `waiting`: the ids we owe Trackberry an answer for, looked at every pass (the server does not always move `updated_at` when an admin confirms figures, so listing alone would not show them). Deleting it is safe for imports while the ERP keeps its records: they carry the shipment id, so the next run finds them and only tells Trackberry what is missing. Date changes since the last dates poll are missed, though, until the shipment changes again. Deleting `demo-erp.json` is not safe for shipments already exported: the worker would no longer know the ERP has them. An unreadable file of either kind stops the program with a message naming it.
 
 ## Limits
 
 - One process at a time per state file. Two workers on the same file would overwrite each other's cursor.
 - Keep the machine's clock synchronized: a clock more than 5 minutes fast can miss a change.
-- A shipment deleted or archived after the import is not noticed by the polls.
+- While a shipment waits for sign-off its dates are not refreshed; they catch up once it is exported.
+- A shipment deleted or archived after the import is not noticed by the polls. One archived while it is in `waiting` is logged and dropped, never imported, and its ERP record is left for a person.
 - Under explicit sign-off, the ERP gets a correction before the admin confirms it. Agree with the customer whether `Erp.update` should wait.
 - What to do when goods have been received and the figures change is a rule to agree with your customer. The example overwrites; a real ERP should show the changed quantities to a person (see `Erp.update`).
 - The demo ERP is not a database: it rewrites a whole file on every change.

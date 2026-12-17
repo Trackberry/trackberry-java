@@ -305,7 +305,7 @@ class ErpWorkerTest {
   // ---------------------------------------------------------------- 9. a server error mid-pass
 
   @Test
-  void aServerErrorOnOneShipmentKeepsTheCursorAndDoesNotRepeatFinishedShipments() {
+  void aServerErrorOnOneShipmentMovesTheCursorOnAndDoesNotRepeatFinishedShipments() {
     state.advanceWorkCursor(Instant.parse("2026-12-10T09:00:00Z"));
     state.save();
     server.on("GET", LIST, json(200, list(false,
@@ -318,8 +318,9 @@ class ErpWorkerTest {
     assertEquals(T0, state.workCursor()); // the pass finished: the cursor moves, shp_1 waits by id
     assertEquals(1, server.to("POST", exportPath("shp_2")).size()); // the other shipment was still imported
 
-    // Next pass (from the state on disk, as after a restart): the server is back. shp_2 is listed again (cursor unchanged) but is skipped.
-    server.on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+    // Next pass (from the state on disk, as after a restart): the server is back. shp_2 is listed again (the overlap) but is skipped as seen; shp_1 is read by id from waiting.
+    server.on("GET", "/shipments/shp_1", json(200, shipment("shp_1", "ready", "2026-12-10T09:57:00Z")))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
         .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
     clock.now = T0.plusSeconds(300);
     reload();
@@ -356,8 +357,9 @@ class ErpWorkerTest {
     assertEquals(T0, state.workCursor()); // waiting does not hold the cursor
     assertNull(state.seen("shp_1")); // and it is not marked seen
 
-    // An admin confirmed it: it is listed again with a new updated_at.
+    // An admin confirmed it: it is listed again with a new updated_at, and read by id from waiting.
     server.on("GET", LIST, json(200, list(false, shipment("shp_1", "ready", "2026-12-10T10:04:00Z"))))
+        .on("GET", "/shipments/shp_1", json(200, shipment("shp_1", "ready", "2026-12-10T10:04:00Z")))
         .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
     clock.now = T0.plusSeconds(600);
     assertTrue(worker.workPoll());
@@ -460,7 +462,7 @@ class ErpWorkerTest {
   }
 
   @Test
-  void anotherBadRequestIsRetriedAndHoldsTheCursor() {
+  void anotherBadRequestIsRetriedFromWaitingAndTheCursorMovesOn() {
     state.advanceWorkCursor(Instant.parse("2026-12-10T09:00:00Z"));
     server.on("GET", LIST, json(200, list(false, shipment("shp_1", "ready", "2026-12-10T09:58:00Z"))))
         .on("GET", consignmentPath("shp_1"), json(200, Fixtures.consignmentOf("null", "shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
@@ -744,5 +746,202 @@ class ErpWorkerTest {
     assertFalse(worker.datesPoll());
 
     assertEquals(Instant.parse("2026-12-10T08:00:00Z"), stateFromDisk().datesCursor());
+  }
+
+  // ---------------------------------------------------------------- archived while waiting
+
+  @Test
+  void aWaitingShipmentArchivedMeanwhileIsDroppedWithoutImportingAndItsRecordIsLeftAlone() throws Exception {
+    seed(record("shp_1", "fv_1", true, new ErpLine("pln_1", "MSCU1", "1", "A1", "01", 10)));
+    state.addWaiting("shp_1");
+    state.save();
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", json(200, Fixtures.archived(shipment("shp_1", "changed_since_export", "2026-12-10T09:58:00Z"))));
+
+    reload();
+    assertTrue(worker.workPoll());
+
+    assertEquals(0, server.to("GET", consignmentPath("shp_1")).size());
+    assertEquals(0, server.to("POST", exportPath("shp_1")).size());
+    assertEquals("fv_1", stored("shp_1").figuresVersion());
+    assertEquals(Set.of(), stateFromDisk().waiting());
+  }
+
+  @Test
+  void aWaitingShipmentArchivedMeanwhileWithNoRecordCreatesNothing() {
+    state.addWaiting("shp_1");
+    state.save();
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", json(200, Fixtures.archived(shipment("shp_1", "ready", "2026-12-10T09:58:00Z"))));
+
+    reload();
+    assertTrue(worker.workPoll());
+
+    assertTrue(erp.find("shp_1").isEmpty());
+    assertEquals(0, server.to("GET", consignmentPath("shp_1")).size());
+    assertEquals(Set.of(), stateFromDisk().waiting());
+  }
+
+  // ---------------------------------------------------------------- failing shipments never starve the others
+
+  /** Scripts a shipment that is read by id and ready, with its consignment and export. */
+  private void healthy(String id) {
+    server.on("GET", "/shipments/" + id, json(200, ready(id)))
+        .on("GET", consignmentPath(id), json(200, consignment(id, "ready", "fv_" + id, line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath(id), json(200, export(id, "exported")));
+  }
+
+  private void alwaysBad(String id) {
+    server.on("GET", "/shipments/" + id, json(200, ready(id)))
+        .on("GET", consignmentPath(id), error(500, "api_error", "internal"));
+  }
+
+  @Test
+  void aShipmentThatAlwaysFailsNeverStopsTheCursor() {
+    server.on("GET", LIST, json(200, list(false, ready("shp_1"))));
+    alwaysBad("shp_1");
+    for (int pass = 1; pass <= 5; pass++) {
+      clock.now = T0.plusSeconds(300L * pass);
+      reload();
+      assertFalse(worker.workPoll());
+      assertEquals(clock.now, stateFromDisk().workCursor(), "pass " + pass);
+    }
+  }
+
+  @Test
+  void aHealthyShipmentBehindABadOneIsImportedOnTheNextPass() {
+    state.addWaiting("bad");
+    state.addWaiting("healthy");
+    state.save();
+    server.on("GET", LIST, json(200, list(false)));
+    alwaysBad("bad");
+    healthy("healthy");
+    server.on("GET", consignmentPath("healthy"), error(503, "api_error", "unavailable"),
+        json(200, consignment("healthy", "ready", "fv_h", line("pln_1", "A1", "01", 10))));
+
+    reload();
+    assertFalse(worker.workPoll()); // the transient 503
+    reload();
+    assertFalse(worker.workPoll()); // the bad one still fails, the healthy one is imported
+
+    assertTrue(stored("healthy").recorded());
+    assertEquals(List.of("bad"), List.copyOf(stateFromDisk().waiting()));
+  }
+
+  @Test
+  void threeBadShipmentsAtTheHeadOfWaitingDoNotHideTheHealthyOneBehindThem() {
+    for (String id : List.of("bad1", "bad2", "bad3", "healthy")) state.addWaiting(id);
+    state.save();
+    server.on("GET", LIST, json(200, list(false)));
+    for (String id : List.of("bad1", "bad2", "bad3")) alwaysBad(id);
+    healthy("healthy");
+
+    reload();
+    assertFalse(worker.workPoll());
+    assertEquals(0, server.to("GET", consignmentPath("healthy")).size()); // the pass was cut short first
+    reload();
+    assertFalse(worker.workPoll());
+
+    assertTrue(stored("healthy").recorded()); // by the second pass
+  }
+
+  @Test
+  void threeBadListedShipmentsOnAFirstRunDoNotHideTheHealthyOneBehindThem() {
+    server.on("GET", LIST, json(200, list(false, ready("bad1"), ready("bad2"), ready("bad3"), ready("healthy"))));
+    for (String id : List.of("bad1", "bad2", "bad3")) alwaysBad(id);
+    healthy("healthy");
+
+    reload();
+    assertFalse(worker.workPoll());
+    assertNull(stateFromDisk().workCursor()); // cut short: still the first run
+    reload();
+    assertFalse(worker.workPoll());
+
+    assertTrue(stored("healthy").recorded());
+  }
+
+  @Test
+  void whatWasDoneBeforeARateLimitIsNotReadAgainAfterARestart() {
+    server.on("GET", LIST, json(200, list(false, ready("shp_1"), ready("shp_2"))));
+    healthy("shp_1");
+    server.on("GET", consignmentPath("shp_2"), error(429, "rate_limit_error", "rate_limited"));
+
+    assertFalse(worker.workPoll());
+
+    server.on("GET", "/shipments/shp_2", json(200, ready("shp_2")))
+        .on("GET", consignmentPath("shp_2"), json(200, consignment("shp_2", "ready", "fv_2", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_2"), json(200, export("shp_2", "exported")));
+    reload(); // only what the per-shipment save wrote survives
+    assertTrue(worker.workPoll());
+
+    assertEquals(1, server.to("GET", consignmentPath("shp_1")).size());
+    assertTrue(stored("shp_2").recorded());
+  }
+
+  @Test
+  void anErpFailureWhileHandlingAGoneShipmentIsARetryNotTheEndOfThePass() {
+    state.addWaiting("shp_1");
+    state.save();
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", error(404, "not_found_error", "resource_missing"));
+    FlakyErp broken = new FlakyErp(erp) {
+      @Override public java.util.Optional<ErpRecord> find(String id) { throw new IllegalStateException("database is down"); }
+    };
+    worker = new ErpWorker(client, broken, state, clock);
+
+    assertFalse(worker.workPoll());
+
+    assertEquals(Set.of("shp_1"), state.waiting());
+    assertEquals(T0, state.workCursor()); // the pass finished
+  }
+
+  // ---------------------------------------------------------------- exported with no record, and the clock
+
+  @Test
+  void aWaitingShipmentExportedWithNoErpRecordIsWarnedAboutNotDroppedSilently() {
+    List<String> warnings = new java.util.ArrayList<>();
+    java.util.logging.Handler capture = new java.util.logging.Handler() {
+      @Override public void publish(java.util.logging.LogRecord r) {
+        warnings.add(java.text.MessageFormat.format(r.getMessage(), r.getParameters()));
+      }
+      @Override public void flush() {}
+      @Override public void close() {}
+    };
+    java.util.logging.Logger logger = java.util.logging.Logger.getLogger("erp-worker");
+    logger.addHandler(capture);
+    try {
+      state.addWaiting("shp_1");
+      state.save();
+      server.on("GET", LIST, json(200, list(false)))
+          .on("GET", "/shipments/shp_1", json(200, Fixtures.exportedShipment("shp_1", "2026-12-10T09:58:00Z", "2026-12-20T23:30:00Z", "2026-12-01T01:00:00Z")))
+          .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "exported", "fv_1", line("pln_1", "A1", "01", 10))));
+
+      reload();
+      assertTrue(worker.workPoll());
+    } finally {
+      logger.removeHandler(capture);
+    }
+
+    assertTrue(erp.find("shp_1").isEmpty());
+    assertEquals(Set.of(), stateFromDisk().waiting());
+    assertTrue(warnings.stream().anyMatch(w -> w.contains("shp_1") && w.contains("check by hand")), warnings.toString());
+  }
+
+  @Test
+  void theCursorsAreTheTimeBeforeThePassNotAfter() {
+    // Time passes during the pass: a minute on every request.
+    server.onRequest = () -> clock.now = clock.now.plusSeconds(60);
+    server.on("GET", LIST, json(200, list(false, ready("shp_1"))))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
+
+    assertTrue(worker.workPoll());
+
+    assertEquals(T0, stateFromDisk().workCursor());
+    assertEquals(T0, stateFromDisk().datesCursor()); // set before the first work poll's requests
+
+    Instant before = clock.now;
+    assertTrue(worker.datesPoll());
+    assertEquals(before, stateFromDisk().datesCursor());
   }
 }

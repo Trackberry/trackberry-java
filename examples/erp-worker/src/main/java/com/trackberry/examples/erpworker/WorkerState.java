@@ -15,12 +15,12 @@ import java.util.Set;
  * polling, not about shipments).
  *
  * <ul>
- *   <li>{@code workCursor}: every shipment that changed before this moment has been dealt with.
+ *   <li>{@code workCursor}: every shipment that changed before this moment has been dealt with or is in {@code waiting}.
  *   <li>{@code datesCursor}: the same for the dates poll.
  *   <li>{@code seen}: shipment id to the {@code updated_at} last processed. Polls overlap by five
  *       minutes (so a shipment saved a moment after the cursor is not lost), and this is what stops
  *       the overlap from processing the same version twice.
- *   <li>{@code waiting}: ids of shipments we owe Trackberry an answer for (written to the ERP, not
+ *   <li>{@code waiting}: ids, in order, of shipments we owe Trackberry an answer for (one that fails goes to the end) (written to the ERP, not
  *       yet recorded; or not ready yet). They are looked at every pass whether or not they are
  *       listed, because the server does not always move {@code updated_at} when what we wait for
  *       happens. Deleting this file is safe while the ERP keeps its records: they carry the
@@ -48,10 +48,18 @@ public final class WorkerState {
     WorkerState state = new WorkerState(file);
     Data data = Json.read(file, Data.class, null);
     if (data != null) {
-      if (data.workCursor() != null) state.workCursor = Instant.parse(data.workCursor());
-      if (data.datesCursor() != null) state.datesCursor = Instant.parse(data.datesCursor());
-      if (data.seen() != null) state.seen.putAll(data.seen());
-      if (data.waiting() != null) state.waiting.addAll(data.waiting());
+      try {
+        if (data.workCursor() != null) state.workCursor = Instant.parse(data.workCursor());
+        if (data.datesCursor() != null) state.datesCursor = Instant.parse(data.datesCursor());
+        if (data.seen() != null) {
+          data.seen().values().forEach(Instant::parse); // an unreadable date would fail the first prune
+          state.seen.putAll(data.seen());
+        }
+        if (data.waiting() != null) state.waiting.addAll(data.waiting());
+      } catch (java.time.DateTimeException e) {
+        throw new java.io.UncheckedIOException("Cannot read " + file + " (an invalid date: " + e.getMessage() + ")",
+            new java.io.IOException(e));
+      }
     }
     return state;
   }

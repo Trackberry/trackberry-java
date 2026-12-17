@@ -40,6 +40,8 @@ final class FakeTrackberry implements AutoCloseable {
 
   private final HttpServer server;
   private final Map<String, Deque<Answer>> routes = new ConcurrentHashMap<>();
+  /** Runs on every request, for tests that need time to pass during a pass. */
+  volatile Runnable onRequest = () -> {};
   final List<Recorded> requests = Collections.synchronizedList(new ArrayList<>());
 
   FakeTrackberry() throws IOException {
@@ -68,6 +70,7 @@ final class FakeTrackberry implements AutoCloseable {
 
   private void handle(HttpExchange exchange) throws IOException {
     byte[] body = exchange.getRequestBody().readAllBytes();
+    onRequest.run();
     Map<String, String> headers = new java.util.HashMap<>();
     exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(), v.get(0)));
     String path = exchange.getRequestURI().getRawPath();
