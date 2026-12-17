@@ -80,6 +80,21 @@ jobs:
         run: |
           grep -q 'skipped="0"' target/surefire-reports/TEST-com.trackberry.PrismSmokeTest.xml
 
+      # examples/erp-worker is a standalone project, outside the jar and the release workflow. Its
+      # tests run offline against the library as it is in this commit (installed into the runner's
+      # local repository), then against the release its pom names, which is what a person who
+      # copies the example gets.
+      - name: Install the library locally for the example
+        run: mvn -B -ntp -DskipTests install
+
+      - name: Test the ERP worker example against this commit
+        run: |
+          version="$(mvn -B -ntp -q org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=project.version -DforceStdout)"
+          mvn -B -ntp -f examples/erp-worker/pom.xml -Dtrackberry.version="$version" test
+
+      - name: Test the ERP worker example against the release its pom names
+        run: mvn -B -ntp -f examples/erp-worker/pom.xml test
+
       - name: Stop the mock server
         if: always()
         run: |
