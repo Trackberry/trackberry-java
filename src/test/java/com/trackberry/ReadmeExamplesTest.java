@@ -62,7 +62,13 @@ class ReadmeExamplesTest {
             .erpReference("PO-2026-0412"))
         .build();
     ErpExport recorded = trackberry.shipmentActions().recordErpExport(export);
-    trackberry.shipmentActions().recordErpExport(export, Map.of("Idempotency-Key", "6f1c2b7e-3a54-4c8e-9d0a-5b7e1f2a9c43"));
+    String key = java.util.UUID.randomUUID().toString(); // README: job.idempotencyKey(), stored with the job
+    trackberry.shipmentNotes().appendShipmentNote(
+        com.trackberry.client.api.ShipmentNotesApi.APIAppendShipmentNoteRequest.newBuilder()
+            .shipmentId("shp_812")
+            .appendShipmentNoteRequest(new com.trackberry.client.model.AppendShipmentNoteRequest().text("Received at the dock"))
+            .idempotencyKey(key)
+            .build());
     ApiResponse<ErpExport> response = trackberry.shipmentActions().recordErpExportWithHttpInfo(export);
     boolean replayed = Idempotency.isReplayed(response);
 

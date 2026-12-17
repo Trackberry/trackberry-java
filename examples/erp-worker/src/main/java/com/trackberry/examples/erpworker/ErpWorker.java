@@ -1,6 +1,5 @@
 package com.trackberry.examples.erpworker;
 
-import com.trackberry.ApiConnectionException;
 import com.trackberry.AuthenticationException;
 import com.trackberry.InvalidRequestException;
 import com.trackberry.NotFoundException;
@@ -22,8 +21,10 @@ import java.lang.System.Logger.Level;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The sync loop between a Trackberry organization and an {@link Erp}. Two polls, both safe to run
@@ -34,9 +35,10 @@ import java.util.Optional;
  *   <li>{@link #datesPoll()} keeps the dates of the shipments already imported up to date.
  * </ul>
  *
- * Both return true when the pass finished, false when an error ended it early (the cursor then did
- * not move, so the next pass picks up where this one stopped). A 401 or 403 is thrown: a token that
- * does not work cannot be fixed by trying again.
+ * One bad shipment never blocks the others: its failure is logged and it is tried again next pass.
+ * A pass ends early (cursor unchanged) when the list fails, on a 429, or after 3 shipments in a row
+ * fail on the server or the network. A 401 or 403 is thrown: a token that does not work cannot be
+ * fixed by trying again.
  *
  * <p>What the client already does for you: it retries 429 (waiting for Retry-After), 502, 503, 504,
  * timeouts and a key that is still in progress. It does not retry a 500. What reaches this class is
@@ -49,7 +51,7 @@ public final class ErpWorker {
   enum Outcome {
     /** Dealt with: do not look at this version of it again. */
     DONE,
-    /** Not now, and not an error: it comes back, with a new updated_at, when it is ready. */
+    /** Not now, and not an error: looked at again every pass (it is in the state's `waiting`). */
     WAITING,
     /** An error to try again: keep the cursor so the next pass lists it again. */
     RETRY
@@ -62,10 +64,18 @@ public final class ErpWorker {
     T run() throws ApiException;
   }
 
+  /** Ends the pass: the API is down or limiting us, not one shipment at fault. */
+  private static final class PassStopped extends RuntimeException {
+    PassStopped(String message) {
+      super(message);
+    }
+  }
+
   private final Trackberry client;
   private final Erp erp;
   private final WorkerState state;
   private final Clock clock;
+  private int serverFailuresInARow;
 
   public ErpWorker(Trackberry client, Erp erp, WorkerState state, Clock clock) {
     this.client = client;
@@ -76,6 +86,10 @@ public final class ErpWorker {
 
   // ------------------------------------------------------------------ the work poll
 
+  /**
+   * One pass. Returns true when it finished and nothing needs another try, false when it was cut
+   * short or some shipment ended in {@link Outcome#RETRY} (a {@code --once} run exits 1 then).
+   */
   public boolean workPoll() {
     // Taken before the first request: anything saved after this moment is listed again next time.
     Instant startedAt = now();
@@ -84,59 +98,85 @@ public final class ErpWorker {
       state.setDatesCursor(startedAt);
       state.save();
     }
-    Instant cursor = state.workCursor();
+    Set<String> looked = new HashSet<>();
     boolean clean = true;
     try {
       // On the first run there is no cursor and no updated_after: everything waiting is imported.
-      for (Shipment shipment : list(List.of("ready", "changed_since_export"), cursor)) {
-        String updatedAt = shipment.getUpdatedAt().toInstant().toString();
-        // Skip a shipment only when this exact version was processed. Never by id alone: a
-        // shipment that changed again has a new updated_at and must be looked at again.
-        if (updatedAt.equals(state.seen(shipment.getId()))) continue;
-        Outcome outcome = processSafely(shipment);
-        if (outcome == Outcome.DONE) {
-          state.markSeen(shipment.getId(), updatedAt);
-          state.save(); // after each shipment, so a crash loses little
-        } else if (outcome == Outcome.RETRY) {
-          clean = false;
-        }
+      for (Shipment shipment : list(List.of("ready", "changed_since_export"), state.workCursor())) {
+        looked.add(shipment.getId());
+        // Skip a shipment only when this exact version was processed. Never by id alone.
+        if (shipment.getUpdatedAt().toInstant().toString().equals(state.seen(shipment.getId()))) continue;
+        clean &= attempt(shipment.getId(), shipment) != Outcome.RETRY;
+      }
+      // Then the shipments we owe an answer: the server does not always move updated_at when what
+      // we wait for happens (an admin confirms corrected figures, a blocking check clears), so
+      // listing alone would never show them again.
+      for (String id : List.copyOf(state.waiting())) {
+        if (looked.add(id)) clean &= attempt(id, null) != Outcome.RETRY;
       }
     } catch (AuthenticationException | PermissionException e) {
       throw e;
+    } catch (PassStopped e) {
+      LOG.log(Level.WARNING, "Work pass stopped, cursor unchanged: {0}", e.getMessage());
+      return false;
     } catch (TrackberryException e) {
-      // Rate limit, 5xx or no connection after the client's retries, or the list itself refused.
-      LOG.log(Level.WARNING, "Work pass stopped, cursor unchanged: {0}", describe(e));
+      LOG.log(Level.WARNING, "The list failed, work pass stopped, cursor unchanged: {0}", describe(e));
       return false;
     }
+    // A Retry holds the cursor as well as sitting in `waiting`: simplest correct form, and the
+    // next pass lists the same shipments again (those already done are skipped by `seen`).
     if (clean) {
-      // Only now: every shipment of the pass was dealt with (or is waiting for a new updated_at).
       state.advanceWorkCursor(startedAt);
       state.save();
     }
-    return true;
+    return clean;
   }
 
-  private Outcome processSafely(Shipment shipment) {
+  /** Works on one shipment and records the outcome. Never throws for one shipment's trouble. */
+  private Outcome attempt(String id, Shipment listed) {
+    String updatedAt = null;
+    Outcome outcome;
     try {
-      return process(shipment);
+      Shipment shipment = listed != null ? listed : call(() -> client.shipments().getShipment(
+          ShipmentsApi.APIGetShipmentRequest.newBuilder().id(id).build()));
+      updatedAt = shipment.getUpdatedAt().toInstant().toString();
+      outcome = process(shipment);
+      serverFailuresInARow = 0;
+    } catch (AuthenticationException | PermissionException | PassStopped e) {
+      throw e; // a token cannot be fixed by trying again
+    } catch (RateLimitException e) {
+      throw new PassStopped("rate limited (" + describe(e) + ")");
     } catch (NotFoundException e) {
-      // Deleted or merged since the list. Do not delete the ERP's record: a person decides.
-      Optional<ErpRecord> record = erp.find(shipment.getId());
-      LOG.log(Level.WARNING, "Shipment {0} is gone from Trackberry{1}. {2}", shipment.getId(),
-          record.map(r -> " but the ERP holds " + r.erpReference() + ": check it by hand").orElse(""),
-          describe(e));
-      return Outcome.DONE;
-    } catch (AuthenticationException | PermissionException | RateLimitException | ApiConnectionException e) {
-      throw e;
-    } catch (TrackberryException e) {
-      if (e.getStatusCode() >= 400 && e.getStatusCode() < 500) {
-        // For example invalid_packing_line or already_exported on an error report: the figures or the
-        // status moved since we read them. Keep the cursor; the next pass reads them again.
-        LOG.log(Level.WARNING, "Shipment {0} will be retried: {1}", shipment.getId(), describe(e));
-        return Outcome.RETRY;
+      if ("resource_missing".equals(e.getCode())) {
+        // Deleted or merged. Do not delete the ERP's record: a person decides.
+        LOG.log(Level.WARNING, "Shipment {0} is gone from Trackberry{1}. {2}", id,
+            erp.find(id).map(r -> " but the ERP holds " + r.erpReference() + ": check it by hand").orElse(""), describe(e));
+        if (updatedAt != null) state.markSeen(id, updatedAt);
+        state.removeWaiting(id);
+        state.save();
+        return Outcome.DONE;
       }
-      throw e; // 5xx: end the pass
+      LOG.log(Level.WARNING, "Shipment {0}: a 404 that is not resource_missing, will retry: {1}", id, describe(e));
+      outcome = Outcome.RETRY;
+    } catch (TrackberryException e) {
+      LOG.log(Level.WARNING, "Trackberry failed for shipment {0}, will retry: {1}", id, describe(e));
+      // A 4xx is about this shipment. A 5xx, a timeout or no connection three times in a row means the API is down.
+      if (e.getStatusCode() >= 400 && e.getStatusCode() < 500) serverFailuresInARow = 0;
+      else if (++serverFailuresInARow >= 3) throw new PassStopped("3 shipments in a row failed with server or network errors");
+      outcome = Outcome.RETRY;
+    } catch (RuntimeException e) {
+      // The integrator's Erp or the disk, not Trackberry.
+      LOG.log(Level.ERROR, "The ERP or the disk failed for shipment " + id + ", will retry", e);
+      outcome = Outcome.RETRY;
     }
+    if (outcome == Outcome.DONE) {
+      if (updatedAt != null) state.markSeen(id, updatedAt);
+      state.removeWaiting(id);
+    } else {
+      state.addWaiting(id);
+    }
+    state.save(); // after each shipment, so a crash loses little
+    return outcome;
   }
 
   private Outcome process(Shipment shipment) {
@@ -144,8 +184,8 @@ public final class ErpWorker {
     ErpRecord record = erp.find(id).orElse(null);
 
     if (record != null && !record.recorded()) {
-      // The last run stopped between writing the record and telling Trackberry. Do not read or
-      // write anything: send the version that was stored.
+      // The last run stopped between writing the record and telling Trackberry (or before the
+      // ERP marked it recorded). Do not read or write anything: send the version that was stored.
       switch (export(record)) {
         case EXPORTED: return Outcome.DONE;
         case NOT_READY: return Outcome.WAITING;
@@ -157,7 +197,7 @@ public final class ErpWorker {
         ShipmentsApi.APIGetErpConsignmentRequest.newBuilder().shipmentId(id).grouping("pallet_lines").build()));
     String status = consignment.getReviewStatus();
     if (!"ready".equals(status) && !"changed_since_export".equals(status)) {
-      return Outcome.DONE; // moved on since the list
+      return Outcome.DONE; // moved on since the list (a status change moves updated_at)
     }
     if (record == null && "changed_since_export".equals(status)) {
       // Trackberry says the ERP has it and the ERP does not. Creating it could make a duplicate.
@@ -172,6 +212,10 @@ public final class ErpWorker {
       return Outcome.DONE;
     }
 
+    // From here the ERP changes. Remember we owe Trackberry an answer BEFORE writing, so a crash at
+    // any point up to MarkRecorded (even after Trackberry answered) is picked up on the next pass.
+    state.addWaiting(id);
+    state.save();
     record = record != null ? erp.update(record, shipment, consignment) : erp.create(shipment, consignment);
     switch (export(record)) {
       case EXPORTED: return Outcome.DONE;
@@ -218,6 +262,9 @@ public final class ErpWorker {
   }
 
   private void reportImportFailed(String shipmentId, List<ErpError> errors) {
+    if (errors.size() > 500) {
+      LOG.log(Level.WARNING, "Shipment {0}: {1} errors, sending 500 and leaving out {2}", shipmentId, errors.size(), errors.size() - 500);
+    }
     ReportErpImportFailedRequest request = new ReportErpImportFailedRequest();
     for (ErpError error : errors.stream().limit(500).toList()) { // the API takes 1 to 500
       ReportErpImportFailedRequestErrorsInner entry = new ReportErpImportFailedRequestErrorsInner()
@@ -254,11 +301,17 @@ public final class ErpWorker {
       state.setDatesCursor(startedAt);
       state.save();
     }
+    boolean clean = true;
     try {
       for (Shipment shipment : list(List.of("exported"), state.datesCursor())) {
-        Optional<ErpRecord> record = erp.find(shipment.getId());
-        if (record.isPresent() && erp.updateDates(record.get(), shipment)) {
-          LOG.log(Level.INFO, "Shipment {0}: dates updated", shipment.getId());
+        try {
+          Optional<ErpRecord> record = erp.find(shipment.getId());
+          if (record.isPresent() && erp.updateDates(record.get(), shipment)) {
+            LOG.log(Level.INFO, "Shipment {0}: dates updated", shipment.getId());
+          }
+        } catch (RuntimeException e) {
+          LOG.log(Level.ERROR, "The ERP failed for shipment " + shipment.getId() + ", dates will be retried", e);
+          clean = false; // holds the cursor, and the next shipment goes on
         }
       }
     } catch (AuthenticationException | PermissionException e) {
@@ -267,9 +320,11 @@ public final class ErpWorker {
       LOG.log(Level.WARNING, "Dates pass stopped, cursor unchanged: {0}", describe(e));
       return false;
     }
-    state.setDatesCursor(startedAt);
-    state.save();
-    return true;
+    if (clean) {
+      state.setDatesCursor(startedAt);
+      state.save();
+    }
+    return clean;
   }
 
   // ------------------------------------------------------------------ helpers

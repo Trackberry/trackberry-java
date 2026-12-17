@@ -36,7 +36,9 @@ public final class DemoErp implements Erp {
   @Override
   public List<ErpError> validate(Shipment shipment, ErpConsignment consignment) {
     List<ErpError> errors = new ArrayList<>();
-    ShipmentSupplier supplier = shipment.getSupplier();
+    // The supplier of the CONSIGNMENT, not of the listed shipment: figures_version covers the
+    // consignment's, and the listed shipment can be minutes old.
+    ShipmentSupplier supplier = consignment.getSupplier();
     if (supplier == null || supplier.getErpCode() == null || supplier.getErpCode().isBlank()) {
       errors.add(ErpError.forShipment("unknown_supplier",
           "The supplier has no ERP code. Add the supplier's ERP code in Trackberry."));
@@ -48,6 +50,10 @@ public final class DemoErp implements Erp {
             "No article for container " + line.containerNumber() + ", pallet " + line.palletNumber() + ".",
             line.packingLineId(), line.articleCode(), line.subArticleCode()));
       }
+      if (line.boxCount() == null) {
+        errors.add(new ErpError("invalid_value", "No box count for container " + line.containerNumber()
+            + ", pallet " + line.palletNumber() + ".", line.packingLineId(), line.articleCode(), line.subArticleCode()));
+      }
     }
     return errors;
   }
@@ -57,7 +63,7 @@ public final class DemoErp implements Erp {
     Data data = load();
     int number = data.counter() + 1;
     ErpRecord record = new ErpRecord(shipment.getId(), String.format("DEMO-%04d", number),
-        consignment.getFiguresVersion(), false, ErpLine.of(consignment), ShipmentDates.of(shipment));
+        supplierCode(consignment), consignment.getFiguresVersion(), false, ErpLine.of(consignment), ShipmentDates.of(shipment));
     Map<String, ErpRecord> records = new LinkedHashMap<>(data.records());
     records.put(record.shipmentId(), record);
     Json.writeAtomically(file, new Data(number, records));
@@ -77,7 +83,7 @@ public final class DemoErp implements Erp {
     }
     // Lines in `existing` and not in `merged` are dropped here: removed.
     ErpRecord updated = new ErpRecord(record.shipmentId(), record.erpReference(),
-        consignment.getFiguresVersion(), false, new ArrayList<>(merged.values()), ShipmentDates.of(shipment));
+        supplierCode(consignment), consignment.getFiguresVersion(), false, new ArrayList<>(merged.values()), ShipmentDates.of(shipment));
     store(updated);
     return updated;
   }
@@ -95,6 +101,10 @@ public final class DemoErp implements Erp {
   @Override
   public void markRecorded(ErpRecord record) {
     find(record.shipmentId()).ifPresent(current -> store(current.withRecorded(true)));
+  }
+
+  private static String supplierCode(ErpConsignment consignment) {
+    return consignment.getSupplier() == null ? null : consignment.getSupplier().getErpCode();
   }
 
   private void store(ErpRecord record) {

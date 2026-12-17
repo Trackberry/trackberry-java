@@ -91,7 +91,7 @@ class ErpWorkerTest {
   }
 
   static ErpRecord record(String id, String figuresVersion, boolean recorded, ErpLine... lines) {
-    return new ErpRecord(id, "DEMO-0001", figuresVersion, recorded, List.of(lines),
+    return new ErpRecord(id, "DEMO-0001", "S-100", figuresVersion, recorded, List.of(lines),
         new ShipmentDates(LocalDate.parse("2026-12-20"), LocalDate.parse("2026-11-30"), "PEPAI", "NLRTM"));
   }
 
@@ -212,16 +212,16 @@ class ErpWorkerTest {
 
   @Test
   void validationErrorsAreReportedTogetherAndNothingIsCreated() throws Exception {
-    server.on("GET", LIST, json(200, list(false, shipment("shp_1", "ready", "2026-12-10T09:58:00Z", "null"))))
-        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1",
-            line("pln_1", "A1", "01", 10), line("pln_2", null, "01", 5), line("pln_3", null, null, 6))))
+    server.on("GET", LIST, json(200, list(false, shipment("shp_1", "ready", "2026-12-10T09:58:00Z"))))
+        .on("GET", consignmentPath("shp_1"), json(200, Fixtures.consignmentOf("null", "shp_1", "ready", "fv_1",
+            line("pln_1", "A1", "01", 10), line("pln_2", null, "01", 5), line("pln_3", null, null, -1))))
         .on("POST", reportPath("shp_1"), json(201, "{\"object\":\"erp_import_report\",\"id\":\"eir_1\"}"));
 
     assertTrue(worker.workPoll());
 
     assertEquals(1, server.to("POST", reportPath("shp_1")).size());
     JsonNode errors = body(server.to("POST", reportPath("shp_1")).get(0)).get("errors");
-    assertEquals(3, errors.size());
+    assertEquals(4, errors.size()); // the supplier, two missing articles, one missing box count
     assertEquals("unknown_supplier", errors.get(0).get("code").asText());
     assertFalse(errors.get(0).has("packing_line_id"));
 
@@ -231,6 +231,8 @@ class ErpWorkerTest {
     assertTrue(half.has("article_code") && half.get("article_code").isNull());
     assertEquals("01", half.get("sub_article_code").asText());
 
+    assertEquals("invalid_value", errors.get(3).get("code").asText());
+    assertEquals("pln_3", errors.get(3).get("packing_line_id").asText());
     JsonNode none = errors.get(2); // neither: both are explicit nulls, not missing keys
     assertTrue(none.has("article_code") && none.get("article_code").isNull());
     assertTrue(none.has("sub_article_code") && none.get("sub_article_code").isNull());
@@ -303,8 +305,9 @@ class ErpWorkerTest {
   // ---------------------------------------------------------------- 9. a server error mid-pass
 
   @Test
-  void aServerErrorEndsThePassKeepsTheCursorAndDoesNotRepeatFinishedShipments() {
+  void aServerErrorOnOneShipmentKeepsTheCursorAndDoesNotRepeatFinishedShipments() {
     state.advanceWorkCursor(Instant.parse("2026-12-10T09:00:00Z"));
+    state.save();
     server.on("GET", LIST, json(200, list(false,
             shipment("shp_2", "ready", "2026-12-10T09:58:00Z"), shipment("shp_1", "ready", "2026-12-10T09:57:00Z"))))
         .on("GET", consignmentPath("shp_2"), json(200, consignment("shp_2", "ready", "fv_2", line("pln_1", "A1", "01", 10))))
@@ -312,13 +315,14 @@ class ErpWorkerTest {
         .on("GET", consignmentPath("shp_1"), error(503, "api_error", "unavailable"));
 
     assertFalse(worker.workPoll());
-    assertEquals(Instant.parse("2026-12-10T09:00:00Z"), state.workCursor());
-    assertEquals(1, server.to("POST", exportPath("shp_2")).size());
+    assertEquals(Instant.parse("2026-12-10T09:00:00Z"), state.workCursor()); // kept at its previous, non-null value
+    assertEquals(1, server.to("POST", exportPath("shp_2")).size()); // the other shipment was still imported
 
-    // Next pass: the server is back. shp_2 is listed again (cursor unchanged) but is skipped.
+    // Next pass (from the state on disk, as after a restart): the server is back. shp_2 is listed again (cursor unchanged) but is skipped.
     server.on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
         .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
     clock.now = T0.plusSeconds(300);
+    reload();
     assertTrue(worker.workPoll());
 
     assertEquals(1, server.to("GET", consignmentPath("shp_2")).size());
@@ -326,6 +330,12 @@ class ErpWorkerTest {
     assertEquals(1, server.to("POST", exportPath("shp_1")).size());
     assertEquals(clock.now, state.workCursor());
     assertEquals(stateFromDisk().workCursor(), state.workCursor()); // and it was saved
+  }
+
+  /** A fresh state and worker from what is on disk: what a restart sees, so a missing save shows. */
+  void reload() {
+    state = WorkerState.load(stateFile);
+    worker = new ErpWorker(client, erp, state, clock);
   }
 
   private WorkerState stateFromDisk() {
@@ -452,14 +462,15 @@ class ErpWorkerTest {
   @Test
   void anotherBadRequestIsRetriedAndHoldsTheCursor() {
     state.advanceWorkCursor(Instant.parse("2026-12-10T09:00:00Z"));
-    server.on("GET", LIST, json(200, list(false, shipment("shp_1", "ready", "2026-12-10T09:58:00Z", "null"))))
-        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+    server.on("GET", LIST, json(200, list(false, shipment("shp_1", "ready", "2026-12-10T09:58:00Z"))))
+        .on("GET", consignmentPath("shp_1"), json(200, Fixtures.consignmentOf("null", "shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
         .on("POST", reportPath("shp_1"), error(400, "invalid_request_error", "invalid_packing_line"));
 
-    assertTrue(worker.workPoll());
+    assertFalse(worker.workPoll()); // a Retry: --once would exit 1
 
     assertEquals(Instant.parse("2026-12-10T09:00:00Z"), state.workCursor());
     assertNull(state.seen("shp_1"));
+    assertTrue(state.waiting().contains("shp_1"));
   }
 
   @Test
@@ -475,5 +486,256 @@ class ErpWorkerTest {
     assertEquals(1, server.to("POST", exportPath("shp_1")).size());
     assertEquals("fv_1", body(server.to("POST", exportPath("shp_1")).get(0)).get("figures_version").asText());
     assertNotEquals(" ", stored("shp_1").figuresVersion());
+  }
+
+  // ---------------------------------------------------------------- waiting shipments
+
+  private static String ready(String id) {
+    return shipment(id, "ready", "2026-12-10T09:58:00Z");
+  }
+
+  @Test
+  void aShipmentWaitingForConfirmationIsExportedFromWaitingWhenNothingIsListed() throws Exception {
+    seed(record("shp_1", "fv_1", true, new ErpLine("pln_1", "MSCU1", "1", "A1", "01", 10)));
+    server.on("GET", LIST, json(200, list(false, shipment("shp_1", "changed_since_export", "2026-12-10T09:58:00Z"))))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "changed_since_export", "fv_2", line("pln_1", "A1", "01", 9))))
+        .on("POST", exportPath("shp_1"), error(400, "invalid_request_error", "erp_not_ready"));
+
+    assertTrue(worker.workPoll());
+    assertEquals(Set.of("shp_1"), stateFromDisk().waiting());
+    assertFalse(stored("shp_1").recorded());
+
+    // An admin confirms. The server does not move updated_at, so the list shows nothing.
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", json(200, shipment("shp_1", "changed_since_export", "2026-12-10T09:58:00Z")))
+        .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
+    clock.now = T0.plusSeconds(300);
+    reload();
+    assertTrue(worker.workPoll());
+
+    assertTrue(stored("shp_1").recorded());
+    assertEquals(Set.of(), stateFromDisk().waiting());
+    assertEquals(1, server.to("GET", consignmentPath("shp_1")).size()); // only the stored version was sent
+  }
+
+  @Test
+  void oneFailingShipmentDoesNotStopTheNextAndThePassRetriesOnlyIt() throws Exception {
+    state.advanceWorkCursor(Instant.parse("2026-12-10T09:00:00Z"));
+    state.save();
+    server.on("GET", LIST, json(200, list(false, ready("shp_2"), ready("shp_1"))))
+        .on("GET", consignmentPath("shp_2"), error(500, "api_error", "internal"))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
+
+    reload();
+    assertFalse(worker.workPoll());
+    assertTrue(stored("shp_1").recorded()); // the second was still imported
+    assertEquals(Instant.parse("2026-12-10T09:00:00Z"), stateFromDisk().workCursor());
+
+    server.on("GET", consignmentPath("shp_2"), json(200, consignment("shp_2", "ready", "fv_2", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_2"), json(200, export("shp_2", "exported")));
+    reload();
+    assertTrue(worker.workPoll());
+
+    assertEquals(1, server.to("GET", consignmentPath("shp_1")).size()); // not again
+    assertEquals(2, server.to("GET", consignmentPath("shp_2")).size());
+    assertEquals(clock.now, stateFromDisk().workCursor());
+  }
+
+  @Test
+  void threeServerFailuresInARowEndThePass() {
+    server.on("GET", LIST, json(200, list(false, ready("shp_4"), ready("shp_3"), ready("shp_2"), ready("shp_1"))));
+    for (String id : List.of("shp_1", "shp_2", "shp_3", "shp_4")) {
+      server.on("GET", consignmentPath(id), error(503, "api_error", "unavailable"));
+    }
+
+    assertFalse(worker.workPoll());
+
+    assertEquals(0, server.to("GET", consignmentPath("shp_1")).size()); // never reached
+    assertEquals(3, server.requests.stream().filter(r -> r.path().endsWith("/erp_consignment")).count());
+    assertNull(state.workCursor());
+  }
+
+  @Test
+  void aRateLimitEndsThePass() {
+    server.on("GET", LIST, json(200, list(false, ready("shp_2"), ready("shp_1"))))
+        .on("GET", consignmentPath("shp_2"), error(429, "rate_limit_error", "rate_limited"));
+
+    assertFalse(worker.workPoll());
+
+    assertEquals(0, server.to("GET", consignmentPath("shp_1")).size());
+  }
+
+  /** An Erp that fails where told to, to play a bug or a lost database connection. */
+  static class FlakyErp implements Erp {
+    final Erp inner;
+    boolean failCreate;
+    boolean failMarkRecorded;
+
+    FlakyErp(Erp inner) { this.inner = inner; }
+
+    @Override public java.util.Optional<ErpRecord> find(String id) { return inner.find(id); }
+    @Override public List<ErpError> validate(com.trackberry.client.model.Shipment s, com.trackberry.client.model.ErpConsignment c) { return inner.validate(s, c); }
+    @Override public ErpRecord create(com.trackberry.client.model.Shipment s, com.trackberry.client.model.ErpConsignment c) {
+      if (failCreate) throw new IllegalStateException("database is down");
+      return inner.create(s, c);
+    }
+    @Override public ErpRecord update(ErpRecord r, com.trackberry.client.model.Shipment s, com.trackberry.client.model.ErpConsignment c) { return inner.update(r, s, c); }
+    @Override public boolean updateDates(ErpRecord r, com.trackberry.client.model.Shipment s) { return inner.updateDates(r, s); }
+    @Override public void markRecorded(ErpRecord r) {
+      if (failMarkRecorded) throw new IllegalStateException("database is down");
+      inner.markRecorded(r);
+    }
+  }
+
+  @Test
+  void anExceptionFromTheErpOnOneShipmentDoesNotKillTheWorker() {
+    FlakyErp flaky = new FlakyErp(erp);
+    flaky.failCreate = true;
+    worker = new ErpWorker(client, flaky, state, clock);
+    server.on("GET", LIST, json(200, list(false, ready("shp_2"), ready("shp_1"))))
+        .on("GET", consignmentPath("shp_2"), json(200, consignment("shp_2", "ready", "fv_2", line("pln_1", "A1", "01", 10))))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")))
+        .on("POST", exportPath("shp_2"), json(200, export("shp_2", "exported")));
+
+    assertFalse(worker.workPoll()); // survived, and says something needs a retry
+
+    assertEquals(2, server.to("GET", consignmentPath("shp_1")).size() + server.to("GET", consignmentPath("shp_2")).size());
+    assertEquals(Set.of("shp_1", "shp_2"), state.waiting());
+  }
+
+  @Test
+  void aRefusedTokenInTheMiddleOfAShipmentStopsTheWorkerWithItsRecordPending() throws Exception {
+    for (int status : new int[] {401, 403}) {
+      Path directory = Files.createDirectory(dir.resolve("run" + status));
+      erp = new DemoErp(directory.resolve("erp.json"));
+      state = WorkerState.load(directory.resolve("state.json"));
+      worker = new ErpWorker(client, erp, state, clock);
+      server.on("GET", LIST, json(200, list(false, ready("shp_1"))))
+          .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+          .on("POST", exportPath("shp_1"), status == 401 ? error(401, "authentication_error", "invalid_token")
+              : error(403, "permission_error", "insufficient_scope"));
+
+      assertThrows(com.trackberry.TrackberryException.class, worker::workPoll);
+
+      assertFalse(erp.find("shp_1").orElseThrow().recorded()); // the record exists, pending
+      assertEquals(Set.of("shp_1"), WorkerState.load(directory.resolve("state.json")).waiting());
+    }
+  }
+
+  @Test
+  void anExportThatAnswersChangedSinceExportIsFinishedOnALaterPass() throws Exception {
+    server.on("GET", LIST, json(200, list(false, ready("shp_1"))))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_1"), json(200, export("shp_1", "changed_since_export")));
+
+    assertTrue(worker.workPoll()); // waiting, not an error
+    assertTrue(stored("shp_1").recorded()); // Trackberry did record it
+    assertEquals(Set.of("shp_1"), stateFromDisk().waiting());
+
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", json(200, shipment("shp_1", "changed_since_export", "2026-12-10T10:01:00Z")))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "changed_since_export", "fv_2", line("pln_1", "A1", "01", 8))))
+        .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
+    clock.now = T0.plusSeconds(300);
+    reload();
+    assertTrue(worker.workPoll());
+
+    assertEquals("fv_2", stored("shp_1").figuresVersion());
+    assertEquals(Set.of(), stateFromDisk().waiting());
+    assertEquals(1, Json.MAPPER.readTree(erpFile.toFile()).get("counter").asInt());
+  }
+
+  @Test
+  void anUnknownVersionAfterACreateIsRetried() {
+    server.on("GET", LIST, json(200, list(false, ready("shp_1"))))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_1"), error(400, "invalid_request_error", "unknown_figures_version"));
+
+    assertFalse(worker.workPoll());
+
+    assertTrue(state.waiting().contains("shp_1"));
+    assertNull(state.workCursor());
+  }
+
+  @Test
+  void aCrashAfterTrackberryRecordedTheExportButBeforeMarkRecordedIsFinishedNextPass() throws Exception {
+    FlakyErp flaky = new FlakyErp(erp);
+    flaky.failMarkRecorded = true;
+    worker = new ErpWorker(client, flaky, state, clock);
+    server.on("GET", LIST, json(200, list(false, ready("shp_1"))))
+        .on("GET", consignmentPath("shp_1"), json(200, consignment("shp_1", "ready", "fv_1", line("pln_1", "A1", "01", 10))))
+        .on("POST", exportPath("shp_1"), json(200, export("shp_1", "exported")));
+
+    assertFalse(worker.workPoll());
+    assertFalse(stored("shp_1").recorded());
+
+    // Trackberry says exported now, so it is not listed; it is in waiting.
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", json(200, Fixtures.exportedShipment("shp_1", "2026-12-10T10:01:00Z", "2026-12-20T23:30:00Z", "2026-12-01T01:00:00Z")));
+    clock.now = T0.plusSeconds(300);
+    reload();
+    assertTrue(worker.workPoll());
+
+    assertTrue(stored("shp_1").recorded());
+    assertEquals(1, Json.MAPPER.readTree(erpFile.toFile()).get("counter").asInt()); // one ERP record
+    assertEquals(2, server.to("POST", exportPath("shp_1")).size());
+    assertEquals(1, server.to("GET", consignmentPath("shp_1")).size());
+  }
+
+  @Test
+  void aWaitingShipmentThatIsGoneIsLeftAloneInTheErpAndForgotten() throws Exception {
+    seed(record("shp_1", "fv_1", true, new ErpLine("pln_1", "MSCU1", "1", "A1", "01", 10)));
+    state.addWaiting("shp_1");
+    state.save();
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", error(404, "not_found_error", "resource_missing"));
+
+    reload();
+    assertTrue(worker.workPoll());
+
+    assertEquals("fv_1", stored("shp_1").figuresVersion());
+    assertEquals(Set.of(), stateFromDisk().waiting());
+  }
+
+  @Test
+  void aNotFoundThatIsNotResourceMissingIsRetried() {
+    state.addWaiting("shp_1");
+    state.save();
+    server.on("GET", LIST, json(200, list(false)))
+        .on("GET", "/shipments/shp_1", error(404, "not_found_error", "route_not_found"));
+
+    assertFalse(worker.workPoll());
+
+    assertEquals(Set.of("shp_1"), state.waiting());
+  }
+
+  @Test
+  void aFailedDatesPassKeepsItsCursor() throws Exception {
+    state.setDatesCursor(Instant.parse("2026-12-10T08:00:00Z"));
+    state.save();
+    server.on("GET", LIST, error(503, "api_error", "unavailable"));
+
+    assertFalse(worker.datesPoll());
+
+    assertEquals(Instant.parse("2026-12-10T08:00:00Z"), stateFromDisk().datesCursor());
+  }
+
+  @Test
+  void anErpFailureOnOneShipmentsDatesHoldsTheCursorAndTheNextShipmentGoesOn() throws Exception {
+    state.setDatesCursor(Instant.parse("2026-12-10T08:00:00Z"));
+    state.save();
+    seed(record("shp_2", "fv_1", true));
+    server.on("GET", LIST, json(200, list(false,
+        Fixtures.exportedShipment("shp_2", "2026-12-10T09:58:00Z", "2026-12-22T10:00:00Z", "2026-12-01T01:00:00Z"))));
+    Erp failing = new FlakyErp(erp) {
+      @Override public boolean updateDates(ErpRecord r, com.trackberry.client.model.Shipment s) { throw new IllegalStateException("disk full"); }
+    };
+    worker = new ErpWorker(client, failing, state, clock);
+
+    assertFalse(worker.datesPoll());
+
+    assertEquals(Instant.parse("2026-12-10T08:00:00Z"), stateFromDisk().datesCursor());
   }
 }

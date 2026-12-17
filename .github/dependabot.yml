@@ -32,6 +32,22 @@ updates:
           - minor
           - patch
 
+  # The example's own dependencies (the plugins and JUnit its pom names). Its trackberry.version
+  # is the latest release and is raised by hand when a release ships.
+  - package-ecosystem: maven
+    directory: /examples/erp-worker
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(examples)"
+    groups:
+      maven:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
   # The Prism mock the smoke test runs against.
   - package-ecosystem: npm
     directory: /ci/prism

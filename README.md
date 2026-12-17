@@ -136,13 +136,21 @@ Trackberry trackberry = Trackberry.builder()
     .build();
 ```
 
-A read is always retried. A write is retried only when it carries an `Idempotency-Key`, so it can never happen twice. The client gives every write a random UUID key and keeps it across that write's retries. To make a write safe to repeat across restarts of your program, generate a key once for the write you intend, keep it with your own record of that write, and pass it every time you retry it:
+A read is always retried. A write is retried only when it carries an `Idempotency-Key`, so it can never happen twice. The client gives every write a random UUID key and keeps it across that write's retries. To make a write safe to repeat across restarts of your program, give it one key per operation. Create the key once, when the operation is created, store it with the job, and send the same one on every retry of that operation:
 
 ```java
-trackberry.shipmentActions().recordErpExport(request, Map.of("Idempotency-Key", "6f1c2b7e-3a54-4c8e-9d0a-5b7e1f2a9c43"));
+// Created once and stored with the job (a row in your queue, say). Never made up again on a retry.
+String key = job.idempotencyKey();  // for example a UUID saved when the job was created
+
+trackberry.shipmentNotes().appendShipmentNote(
+    ShipmentNotesApi.APIAppendShipmentNoteRequest.newBuilder()
+        .shipmentId("shp_812")
+        .appendShipmentNoteRequest(new AppendShipmentNoteRequest().text("Received at the dock"))
+        .idempotencyKey(key)
+        .build());
 ```
 
-Do not build the key from what the write is about (a shipment id and a figures version, say) unless the same answer is always right for it. A repeat of a key gets the first answer again for 24 hours, errors included, so a key made from the shipment and the version would keep replaying `erp_not_ready` after someone confirmed the shipment, and would replay an old success when the figures go from A to B and back to A. `recordErpExport` is safe to repeat as it is, so leave the key to the client.
+Do not build the key from what the write is about (a shipment id and a figures version, say): a repeat of a key gets the first answer again for 24 hours, errors included, so such a key would keep replaying an old answer after the situation changed. That is why `recordErpExport` needs no key of your own: it is safe to repeat as it is, and the client gives every call its own key for its own retries.
 
 A repeat of a key within 24 hours gets the first answer again. `Idempotency.isReplayed(response)` and `Idempotency.originalRequestId(response)` read that from a `...WithHttpInfo` response. The same key with a different request is an `InvalidRequestException` with code `idempotency_key_reused`; a first answer too large to keep is `idempotency_response_too_large`, with the object in `getLocation()`.
 

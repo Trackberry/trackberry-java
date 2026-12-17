@@ -30,6 +30,7 @@ class ShipmentDatesTest {
     assertEquals(LocalDate.parse("2026-12-20"), ShipmentDates.portDate(LATE, at(null)));
     assertEquals(LocalDate.parse("2026-12-20"), ShipmentDates.portDate(LATE, at("Europe/Amsterdam")));
     assertEquals(LocalDate.parse("2026-12-20"), ShipmentDates.portDate(LATE, null));
+    assertEquals(LocalDate.parse("2026-12-20"), ShipmentDates.portDate(LATE, at("+19:00"))); // beyond what an offset can be
   }
 
   @Test

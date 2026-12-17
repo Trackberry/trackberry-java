@@ -6,9 +6,11 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 
 /** Reads and writes the two small JSON files (the state, the demo ERP). */
 final class Json {
@@ -25,7 +27,7 @@ final class Json {
     try {
       return MAPPER.readValue(file.toFile(), type);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read " + file, e);
+      throw new UncheckedIOException("Cannot read " + file + " (" + e.getMessage().lines().findFirst().orElse("") + ")", e);
     }
   }
 
@@ -40,6 +42,10 @@ final class Json {
       Path temporary = Files.createTempFile(directory, file.getFileName().toString(), ".tmp");
       try {
         MAPPER.writeValue(temporary.toFile(), value);
+        // Flush to disk before the rename, so a power cut cannot leave a renamed but empty file.
+        try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
+          channel.force(true);
+        }
         try {
           Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (java.nio.file.AtomicMoveNotSupportedException e) {

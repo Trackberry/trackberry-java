@@ -3,8 +3,12 @@ package com.trackberry.examples.erpworker;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the worker remembers between runs, in a JSON file of its own (not in the ERP: it is about
@@ -16,18 +20,24 @@ import java.util.Map;
  *   <li>{@code seen}: shipment id to the {@code updated_at} last processed. Polls overlap by five
  *       minutes (so a shipment saved a moment after the cursor is not lost), and this is what stops
  *       the overlap from processing the same version twice.
+ *   <li>{@code waiting}: ids of shipments we owe Trackberry an answer for (written to the ERP, not
+ *       yet recorded; or not ready yet). They are looked at every pass whether or not they are
+ *       listed, because the server does not always move {@code updated_at} when what we wait for
+ *       happens. Deleting this file is safe while the ERP keeps its records: they carry the
+ *       shipment id, so the next run finds them and only tells Trackberry what is missing.
  * </ul>
  */
 public final class WorkerState {
   /** Every poll asks for this much before its cursor, so a write that landed late is still listed. */
   static final Duration OVERLAP = Duration.ofMinutes(5);
 
-  private record Data(String workCursor, String datesCursor, Map<String, String> seen) {}
+  private record Data(String workCursor, String datesCursor, Map<String, String> seen, List<String> waiting) {}
 
   private final Path file;
   private Instant workCursor;
   private Instant datesCursor;
   private final Map<String, String> seen = new LinkedHashMap<>();
+  private final Set<String> waiting = new LinkedHashSet<>();
 
   private WorkerState(Path file) {
     this.file = file;
@@ -41,6 +51,7 @@ public final class WorkerState {
       if (data.workCursor() != null) state.workCursor = Instant.parse(data.workCursor());
       if (data.datesCursor() != null) state.datesCursor = Instant.parse(data.datesCursor());
       if (data.seen() != null) state.seen.putAll(data.seen());
+      if (data.waiting() != null) state.waiting.addAll(data.waiting());
     }
     return state;
   }
@@ -74,6 +85,19 @@ public final class WorkerState {
     seen.values().removeIf(updatedAt -> Instant.parse(updatedAt).isBefore(oldest));
   }
 
+  /** A copy: the ids to look at this pass. */
+  public Set<String> waiting() {
+    return new LinkedHashSet<>(waiting);
+  }
+
+  public void addWaiting(String shipmentId) {
+    waiting.add(shipmentId);
+  }
+
+  public void removeWaiting(String shipmentId) {
+    waiting.remove(shipmentId);
+  }
+
   public void setDatesCursor(Instant to) {
     datesCursor = to;
   }
@@ -82,6 +106,6 @@ public final class WorkerState {
     Json.writeAtomically(file, new Data(
         workCursor == null ? null : workCursor.toString(),
         datesCursor == null ? null : datesCursor.toString(),
-        seen));
+        seen, new ArrayList<>(waiting)));
   }
 }

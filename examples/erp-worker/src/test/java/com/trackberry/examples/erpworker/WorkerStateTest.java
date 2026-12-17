@@ -31,6 +31,7 @@ class WorkerStateTest {
     state.markSeen("shp_1", "2026-12-10T09:58:00Z");
     state.advanceWorkCursor(Instant.parse("2026-12-10T10:00:00Z"));
     state.setDatesCursor(Instant.parse("2026-12-10T09:00:00Z"));
+    state.addWaiting("shp_2");
     state.save();
     state.save(); // replacing an existing file works too
 
@@ -38,6 +39,7 @@ class WorkerStateTest {
     assertEquals(Instant.parse("2026-12-10T10:00:00Z"), again.workCursor());
     assertEquals(Instant.parse("2026-12-10T09:00:00Z"), again.datesCursor());
     assertEquals("2026-12-10T09:58:00Z", again.seen("shp_1"));
+    assertEquals(java.util.Set.of("shp_2"), again.waiting());
     try (Stream<Path> files = Files.list(dir)) {
       assertEquals(1, files.count());
     }

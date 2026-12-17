@@ -92,7 +92,11 @@ jobs:
           version="$(mvn -B -ntp -q org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=project.version -DforceStdout)"
           mvn -B -ntp -f examples/erp-worker/pom.xml -Dtrackberry.version="$version" test
 
+      # Not blocking, on purpose: a pull request that changes the API and uses the change in the
+      # example cannot pass against a release that does not have it yet. The red mark says the
+      # pom's default needs raising once that release ships.
       - name: Test the ERP worker example against the release its pom names
+        continue-on-error: true
         run: mvn -B -ntp -f examples/erp-worker/pom.xml test
 
       - name: Stop the mock server

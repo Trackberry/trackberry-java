@@ -34,12 +34,18 @@ final class Fixtures {
   static String line(String id, String article, String sub, int boxes) {
     return "{\"object\":\"erp_consignment_line\",\"packing_line_id\":\"" + id + "\",\"container_number\":\"MSCU1\""
         + ",\"pallet_number\":\"1\",\"article_code\":" + quoted(article) + ",\"sub_article_code\":" + quoted(sub)
-        + ",\"box_count\":" + boxes + "}";
+        + ",\"box_count\":" + (boxes < 0 ? "null" : boxes) + "}";
   }
 
+  static final String SUPPLIER = "{\"id\":\"cmp_1\",\"name\":\"Acme Farms\",\"erp_code\":\"S-100\"}";
+
   static String consignment(String shipmentId, String reviewStatus, String figuresVersion, String... lines) {
+    return consignmentOf(SUPPLIER, shipmentId, reviewStatus, figuresVersion, lines);
+  }
+
+  static String consignmentOf(String supplier, String shipmentId, String reviewStatus, String figuresVersion, String... lines) {
     return "{\"object\":\"erp_consignment\",\"shipment_id\":\"" + shipmentId + "\",\"review_status\":\"" + reviewStatus
-        + "\",\"figures_version\":\"" + figuresVersion + "\",\"grouping\":\"pallet_lines\",\"lines\":["
+        + "\",\"supplier\":" + supplier + ",\"figures_version\":\"" + figuresVersion + "\",\"grouping\":\"pallet_lines\",\"lines\":["
         + Stream.of(lines).collect(Collectors.joining(",")) + "]}";
   }
 
