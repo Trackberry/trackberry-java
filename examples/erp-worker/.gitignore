@@ -1,0 +1,6 @@
+target/
+# What the demo writes in the directory you run it from, and the temporary files it renames over them.
+demo-erp.json
+demo-erp.json*.tmp
+erp-worker-state.json
+erp-worker-state.json*.tmp

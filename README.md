@@ -92,6 +92,8 @@ ErpExport export = trackberry.shipmentActions().recordErpExport(
         .build());
 ```
 
+A complete sync loop (polling, validation errors, changes after import, dates, restarts) is in [examples/erp-worker](examples/erp-worker): a standalone Maven project you can run against an ERP sandbox and copy.
+
 Every API section has an accessor named after it: `shipments()`, `shipmentActions()`, `documents()`, `companies()`, `alertsAndChecks()`, `webhooks()`, and so on. Method names are the operation ids of the [API reference](https://trackberry.com/learn/docs/guides/api) in camelCase (`list_shipments` is `listShipments`). Each method has a request-object form (shown above), a form with positional arguments, and a `...WithHttpInfo` variant that also returns the status and headers.
 
 ## Errors
@@ -134,11 +136,21 @@ Trackberry trackberry = Trackberry.builder()
     .build();
 ```
 
-A read is always retried. A write is retried only when it carries an `Idempotency-Key`, so it can never happen twice. The client gives every write a random UUID key and keeps it across that write's retries. To make a write safe to repeat across restarts of your program, pass your own key:
+A read is always retried. A write is retried only when it carries an `Idempotency-Key`, so it can never happen twice. The client gives every write a random UUID key and keeps it across that write's retries. To make a write safe to repeat across restarts of your program, give it one key per operation. Create the key once, when the operation is created, store it with the job, and send the same one on every retry of that operation:
 
 ```java
-trackberry.shipmentActions().recordErpExport(request, Map.of("Idempotency-Key", "export-shp_812-fv_3"));
+// Created once and stored with the job (a row in your queue, say). Never made up again on a retry.
+String key = job.idempotencyKey();  // for example a UUID saved when the job was created
+
+trackberry.shipmentNotes().appendShipmentNote(
+    ShipmentNotesApi.APIAppendShipmentNoteRequest.newBuilder()
+        .shipmentId("shp_812")
+        .appendShipmentNoteRequest(new AppendShipmentNoteRequest().text("Received at the dock"))
+        .idempotencyKey(key)
+        .build());
 ```
+
+Do not build the key from what the write is about (a shipment id and a figures version, say): a repeat of a key gets the first answer again for 24 hours, errors included, so such a key would keep replaying an old answer after the situation changed. That is why `recordErpExport` needs no key of your own: it is safe to repeat as it is, and the client gives every call its own key for its own retries.
 
 A repeat of a key within 24 hours gets the first answer again. `Idempotency.isReplayed(response)` and `Idempotency.originalRequestId(response)` read that from a `...WithHttpInfo` response. The same key with a different request is an `InvalidRequestException` with code `idempotency_key_reused`; a first answer too large to keep is `idempotency_response_too_large`, with the object in `getLocation()`.
 
