@@ -11,8 +11,10 @@ import com.trackberry.client.model.ErpConsignmentGroup;
 import com.trackberry.client.model.ErpConsignmentLine;
 import com.trackberry.client.model.ErpConsignmentLinesInner;
 import com.trackberry.client.model.ErpExport;
+import com.trackberry.client.model.ErpReservation;
 import com.trackberry.client.model.Product;
 import com.trackberry.client.model.RecordErpExportRequest;
+import com.trackberry.client.model.ReserveShipmentForErpRequest;
 import com.trackberry.client.model.Shipment;
 import com.trackberry.client.model.ShipmentErpReadyRequest;
 import com.trackberry.client.model.ShipmentList;
@@ -44,6 +46,14 @@ class ReadmeExamplesTest {
       System.out.println(shipment.getId() + " " + shipment.getErpStatus());
     }
 
+    String attemptKey = java.util.UUID.randomUUID().toString(); // README: stored before the call
+    ErpReservation reservation = trackberry.shipmentActions().reserveShipmentForErp(
+        ShipmentActionsApi.APIReserveShipmentForErpRequest.newBuilder()
+            .shipmentId("shp_812")
+            .reserveShipmentForErpRequest(new ReserveShipmentForErpRequest().holder("OFFICE-PC-2"))
+            .idempotencyKey(attemptKey)
+            .build());
+
     ErpConsignment consignment = trackberry.shipments().getErpConsignment(
         ShipmentsApi.APIGetErpConsignmentRequest.newBuilder().shipmentId("shp_812").build());
 
@@ -59,7 +69,8 @@ class ReadmeExamplesTest {
         .shipmentId("shp_812")
         .recordErpExportRequest(new RecordErpExportRequest()
             .figuresVersion(consignment.getFiguresVersion())
-            .erpReference("PO-2026-0412"))
+            .erpReference("PO-2026-0412")
+            .reservationId(reservation.getId()))
         .build();
     ErpExport recorded = trackberry.shipmentActions().recordErpExport(export);
     String key = java.util.UUID.randomUUID().toString(); // README: job.idempotencyKey(), stored with the job

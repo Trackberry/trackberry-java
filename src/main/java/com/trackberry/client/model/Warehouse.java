@@ -28,15 +28,19 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonTypeName;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.trackberry.client.model.WarehouseDeliveryInstructions;
+import com.trackberry.client.model.WarehouseTransitTimesInner;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 
 
 import com.trackberry.client.ApiClient;
 /**
- * The importer&#39;s own site, where containers are delivered. It exists so the dates Trackberry promises skip the days nobody is there to receive the goods. Opening hours are not recorded, only the weekdays it opens.
+ * The importer&#39;s own site, where containers are delivered. It exists so the dates Trackberry promises skip the days nobody is there to receive the goods.
  */
 @JsonPropertyOrder({
   Warehouse.JSON_PROPERTY_OBJECT,
@@ -50,6 +54,13 @@ import com.trackberry.client.ApiClient;
   Warehouse.JSON_PROPERTY_HOLIDAY_REGION,
   Warehouse.JSON_PROPERTY_EFFECTIVE_HOLIDAY_REGION,
   Warehouse.JSON_PROPERTY_TRUCKERS_COLLECT_ON_SATURDAY,
+  Warehouse.JSON_PROPERTY_TIMEZONE,
+  Warehouse.JSON_PROPERTY_EFFECTIVE_TIMEZONE,
+  Warehouse.JSON_PROPERTY_RECEIVING_WINDOWS,
+  Warehouse.JSON_PROPERTY_TRANSIT_TIMES,
+  Warehouse.JSON_PROPERTY_UNLOADING_MODE,
+  Warehouse.JSON_PROPERTY_EMPTY_COLLECTION_DAYS,
+  Warehouse.JSON_PROPERTY_DELIVERY_INSTRUCTIONS,
   Warehouse.JSON_PROPERTY_ERP_CODE,
   Warehouse.JSON_PROPERTY_LOCATED,
   Warehouse.JSON_PROPERTY_DEFAULT,
@@ -182,6 +193,71 @@ public class Warehouse {
   public static final String JSON_PROPERTY_TRUCKERS_COLLECT_ON_SATURDAY = "truckers_collect_on_saturday";
   @jakarta.annotation.Nonnull
   private Boolean truckersCollectOnSaturday;
+
+  public static final String JSON_PROPERTY_TIMEZONE = "timezone";
+  @jakarta.annotation.Nullable
+  private String timezone;
+
+  public static final String JSON_PROPERTY_EFFECTIVE_TIMEZONE = "effective_timezone";
+  @jakarta.annotation.Nonnull
+  private String effectiveTimezone;
+
+  public static final String JSON_PROPERTY_RECEIVING_WINDOWS = "receiving_windows";
+  @jakarta.annotation.Nonnull
+  private Map<String, List<List<String>>> receivingWindows = new HashMap<>();
+
+  public static final String JSON_PROPERTY_TRANSIT_TIMES = "transit_times";
+  @jakarta.annotation.Nonnull
+  private List<WarehouseTransitTimesInner> transitTimes = new ArrayList<>();
+
+  /**
+   * &#x60;live&#x60; when the truck waits and takes the empty back the same day, &#x60;drop&#x60; when the container is left and the empty collected later. Null when not set.
+   */
+  public enum UnloadingModeEnum {
+    LIVE(String.valueOf("live")),
+    
+    DROP(String.valueOf("drop")),
+    
+    UNKNOWN_DEFAULT_OPEN_API(String.valueOf("unknown_default_open_api"));
+
+    private String value;
+
+    UnloadingModeEnum(String value) {
+      this.value = value;
+    }
+
+    @JsonValue
+    public String getValue() {
+      return value;
+    }
+
+    @Override
+    public String toString() {
+      return String.valueOf(value);
+    }
+
+    @JsonCreator
+    public static UnloadingModeEnum fromValue(String value) {
+      for (UnloadingModeEnum b : UnloadingModeEnum.values()) {
+        if (b.value.equals(value)) {
+          return b;
+        }
+      }
+      return null;
+    }
+  }
+
+  public static final String JSON_PROPERTY_UNLOADING_MODE = "unloading_mode";
+  @jakarta.annotation.Nullable
+  private UnloadingModeEnum unloadingMode;
+
+  public static final String JSON_PROPERTY_EMPTY_COLLECTION_DAYS = "empty_collection_days";
+  @jakarta.annotation.Nullable
+  private Integer emptyCollectionDays;
+
+  public static final String JSON_PROPERTY_DELIVERY_INSTRUCTIONS = "delivery_instructions";
+  @jakarta.annotation.Nonnull
+  private WarehouseDeliveryInstructions deliveryInstructions;
 
   public static final String JSON_PROPERTY_ERP_CODE = "erp_code";
   @jakarta.annotation.Nullable
@@ -474,6 +550,190 @@ public class Warehouse {
   }
 
 
+  public Warehouse timezone(@jakarta.annotation.Nullable String timezone) {
+    this.timezone = timezone;
+    return this;
+  }
+
+  /**
+   * The IANA time zone someone chose for this warehouse, such as &#x60;Europe/Berlin&#x60;. Null when none was chosen.
+   * @return timezone
+   */
+  @jakarta.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_TIMEZONE, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public String getTimezone() {
+    return timezone;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_TIMEZONE, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setTimezone(@jakarta.annotation.Nullable String timezone) {
+    this.timezone = timezone;
+  }
+
+
+  public Warehouse effectiveTimezone(@jakarta.annotation.Nonnull String effectiveTimezone) {
+    this.effectiveTimezone = effectiveTimezone;
+    return this;
+  }
+
+  /**
+   * The time zone &#x60;receiving_windows&#x60; are in, the chosen &#x60;timezone&#x60;, else the one its address is in, else &#x60;UTC&#x60;.
+   * @return effectiveTimezone
+   */
+  @jakarta.annotation.Nonnull
+  @JsonProperty(value = JSON_PROPERTY_EFFECTIVE_TIMEZONE, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public String getEffectiveTimezone() {
+    return effectiveTimezone;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_EFFECTIVE_TIMEZONE, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setEffectiveTimezone(@jakarta.annotation.Nonnull String effectiveTimezone) {
+    this.effectiveTimezone = effectiveTimezone;
+  }
+
+
+  public Warehouse receivingWindows(@jakarta.annotation.Nonnull Map<String, List<List<String>>> receivingWindows) {
+    this.receivingWindows = receivingWindows;
+    return this;
+  }
+
+  public Warehouse putReceivingWindowsItem(String key, List<List<String>> receivingWindowsItem) {
+    if (this.receivingWindows == null) {
+      this.receivingWindows = new HashMap<>();
+    }
+    this.receivingWindows.put(key, receivingWindowsItem);
+    return this;
+  }
+
+  /**
+   * The hours trucks are received, by weekday (&#x60;mon&#x60; to &#x60;sun&#x60;), in &#x60;effective_timezone&#x60;. Each window is a pair of times, from and to. The end of a day&#39;s last window is the cut-off, and a truck arriving later counts as the next usable day. A weekday that is missing has no hours on record; whether it is open is in &#x60;open_days&#x60;.
+   * @return receivingWindows
+   */
+  @jakarta.annotation.Nonnull
+  @JsonProperty(value = JSON_PROPERTY_RECEIVING_WINDOWS, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public Map<String, List<List<String>>> getReceivingWindows() {
+    return receivingWindows;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_RECEIVING_WINDOWS, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setReceivingWindows(@jakarta.annotation.Nonnull Map<String, List<List<String>>> receivingWindows) {
+    this.receivingWindows = receivingWindows;
+  }
+
+
+  public Warehouse transitTimes(@jakarta.annotation.Nonnull List<WarehouseTransitTimesInner> transitTimes) {
+    this.transitTimes = transitTimes;
+    return this;
+  }
+
+  public Warehouse addTransitTimesItem(WarehouseTransitTimesInner transitTimesItem) {
+    if (this.transitTimes == null) {
+      this.transitTimes = new ArrayList<>();
+    }
+    this.transitTimes.add(transitTimesItem);
+    return this;
+  }
+
+  /**
+   * How many usable days a container takes from a port to this warehouse, one entry per port that has its own. Any other port takes the organization&#39;s setting.
+   * @return transitTimes
+   */
+  @jakarta.annotation.Nonnull
+  @JsonProperty(value = JSON_PROPERTY_TRANSIT_TIMES, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public List<WarehouseTransitTimesInner> getTransitTimes() {
+    return transitTimes;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_TRANSIT_TIMES, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setTransitTimes(@jakarta.annotation.Nonnull List<WarehouseTransitTimesInner> transitTimes) {
+    this.transitTimes = transitTimes;
+  }
+
+
+  public Warehouse unloadingMode(@jakarta.annotation.Nullable UnloadingModeEnum unloadingMode) {
+    this.unloadingMode = unloadingMode;
+    return this;
+  }
+
+  /**
+   * &#x60;live&#x60; when the truck waits and takes the empty back the same day, &#x60;drop&#x60; when the container is left and the empty collected later. Null when not set.
+   * @return unloadingMode
+   */
+  @jakarta.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_UNLOADING_MODE, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public UnloadingModeEnum getUnloadingMode() {
+    return unloadingMode;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_UNLOADING_MODE, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setUnloadingMode(@jakarta.annotation.Nullable UnloadingModeEnum unloadingMode) {
+    this.unloadingMode = unloadingMode;
+  }
+
+
+  public Warehouse emptyCollectionDays(@jakarta.annotation.Nullable Integer emptyCollectionDays) {
+    this.emptyCollectionDays = emptyCollectionDays;
+    return this;
+  }
+
+  /**
+   * With &#x60;drop&#x60;, the usable days until the empty is collected. Null otherwise.
+   * @return emptyCollectionDays
+   */
+  @jakarta.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_EMPTY_COLLECTION_DAYS, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public Integer getEmptyCollectionDays() {
+    return emptyCollectionDays;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_EMPTY_COLLECTION_DAYS, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setEmptyCollectionDays(@jakarta.annotation.Nullable Integer emptyCollectionDays) {
+    this.emptyCollectionDays = emptyCollectionDays;
+  }
+
+
+  public Warehouse deliveryInstructions(@jakarta.annotation.Nonnull WarehouseDeliveryInstructions deliveryInstructions) {
+    this.deliveryInstructions = deliveryInstructions;
+    return this;
+  }
+
+  /**
+   * Get deliveryInstructions
+   * @return deliveryInstructions
+   */
+  @jakarta.annotation.Nonnull
+  @JsonProperty(value = JSON_PROPERTY_DELIVERY_INSTRUCTIONS, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public WarehouseDeliveryInstructions getDeliveryInstructions() {
+    return deliveryInstructions;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_DELIVERY_INSTRUCTIONS, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setDeliveryInstructions(@jakarta.annotation.Nonnull WarehouseDeliveryInstructions deliveryInstructions) {
+    this.deliveryInstructions = deliveryInstructions;
+  }
+
+
   public Warehouse erpCode(@jakarta.annotation.Nullable String erpCode) {
     this.erpCode = erpCode;
     return this;
@@ -636,6 +896,13 @@ public class Warehouse {
         Objects.equals(this.holidayRegion, warehouse.holidayRegion) &&
         Objects.equals(this.effectiveHolidayRegion, warehouse.effectiveHolidayRegion) &&
         Objects.equals(this.truckersCollectOnSaturday, warehouse.truckersCollectOnSaturday) &&
+        Objects.equals(this.timezone, warehouse.timezone) &&
+        Objects.equals(this.effectiveTimezone, warehouse.effectiveTimezone) &&
+        Objects.equals(this.receivingWindows, warehouse.receivingWindows) &&
+        Objects.equals(this.transitTimes, warehouse.transitTimes) &&
+        Objects.equals(this.unloadingMode, warehouse.unloadingMode) &&
+        Objects.equals(this.emptyCollectionDays, warehouse.emptyCollectionDays) &&
+        Objects.equals(this.deliveryInstructions, warehouse.deliveryInstructions) &&
         Objects.equals(this.erpCode, warehouse.erpCode) &&
         Objects.equals(this.located, warehouse.located) &&
         Objects.equals(this._default, warehouse._default) &&
@@ -645,7 +912,7 @@ public class Warehouse {
 
   @Override
   public int hashCode() {
-    return Objects.hash(_object, id, name, street, postalCode, city, countryCode, openDays, holidayRegion, effectiveHolidayRegion, truckersCollectOnSaturday, erpCode, located, _default, archived, additionalProperties);
+    return Objects.hash(_object, id, name, street, postalCode, city, countryCode, openDays, holidayRegion, effectiveHolidayRegion, truckersCollectOnSaturday, timezone, effectiveTimezone, receivingWindows, transitTimes, unloadingMode, emptyCollectionDays, deliveryInstructions, erpCode, located, _default, archived, additionalProperties);
   }
 
   @Override
@@ -663,6 +930,13 @@ public class Warehouse {
     sb.append("    holidayRegion: ").append(toIndentedString(holidayRegion)).append("\n");
     sb.append("    effectiveHolidayRegion: ").append(toIndentedString(effectiveHolidayRegion)).append("\n");
     sb.append("    truckersCollectOnSaturday: ").append(toIndentedString(truckersCollectOnSaturday)).append("\n");
+    sb.append("    timezone: ").append(toIndentedString(timezone)).append("\n");
+    sb.append("    effectiveTimezone: ").append(toIndentedString(effectiveTimezone)).append("\n");
+    sb.append("    receivingWindows: ").append(toIndentedString(receivingWindows)).append("\n");
+    sb.append("    transitTimes: ").append(toIndentedString(transitTimes)).append("\n");
+    sb.append("    unloadingMode: ").append(toIndentedString(unloadingMode)).append("\n");
+    sb.append("    emptyCollectionDays: ").append(toIndentedString(emptyCollectionDays)).append("\n");
+    sb.append("    deliveryInstructions: ").append(toIndentedString(deliveryInstructions)).append("\n");
     sb.append("    erpCode: ").append(toIndentedString(erpCode)).append("\n");
     sb.append("    located: ").append(toIndentedString(located)).append("\n");
     sb.append("    _default: ").append(toIndentedString(_default)).append("\n");
@@ -769,6 +1043,51 @@ public class Warehouse {
     // add `truckers_collect_on_saturday` to the URL query string
     if (getTruckersCollectOnSaturday() != null) {
       joiner.add(String.format(java.util.Locale.ROOT, "%struckers_collect_on_saturday%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getTruckersCollectOnSaturday()))));
+    }
+
+    // add `timezone` to the URL query string
+    if (getTimezone() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%stimezone%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getTimezone()))));
+    }
+
+    // add `effective_timezone` to the URL query string
+    if (getEffectiveTimezone() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%seffective_timezone%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getEffectiveTimezone()))));
+    }
+
+    // add `receiving_windows` to the URL query string
+    if (getReceivingWindows() != null) {
+      for (String _key : getReceivingWindows().keySet()) {
+        joiner.add(String.format(java.util.Locale.ROOT, "%sreceiving_windows%s%s=%s", prefix, suffix,
+            "".equals(suffix) ? "" : String.format(java.util.Locale.ROOT, "%s%d%s", containerPrefix, _key, containerSuffix),
+            getReceivingWindows().get(_key), ApiClient.urlEncode(ApiClient.valueToString(getReceivingWindows().get(_key)))));
+      }
+    }
+
+    // add `transit_times` to the URL query string
+    if (getTransitTimes() != null) {
+      for (int i = 0; i < getTransitTimes().size(); i++) {
+        if (getTransitTimes().get(i) != null) {
+          joiner.add(String.format(java.util.Locale.ROOT, "%stransit_times%s%s=%s", prefix, suffix,
+              "".equals(suffix) ? "" : String.format(java.util.Locale.ROOT, "%s%d%s", containerPrefix, i, containerSuffix),
+              ApiClient.urlEncode(ApiClient.valueToString(getTransitTimes().get(i)))));
+        }
+      }
+    }
+
+    // add `unloading_mode` to the URL query string
+    if (getUnloadingMode() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%sunloading_mode%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getUnloadingMode()))));
+    }
+
+    // add `empty_collection_days` to the URL query string
+    if (getEmptyCollectionDays() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%sempty_collection_days%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getEmptyCollectionDays()))));
+    }
+
+    // add `delivery_instructions` to the URL query string
+    if (getDeliveryInstructions() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%sdelivery_instructions%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getDeliveryInstructions()))));
     }
 
     // add `erp_code` to the URL query string

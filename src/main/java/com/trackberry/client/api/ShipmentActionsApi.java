@@ -27,12 +27,14 @@ import com.trackberry.client.model.ErpConfirmation;
 import com.trackberry.client.model.ErpExport;
 import com.trackberry.client.model.ErpImportReport;
 import com.trackberry.client.model.ErpImportRetry;
+import com.trackberry.client.model.ErpReservation;
 import com.trackberry.client.model.Error;
 import com.trackberry.client.model.FollowShipmentVesselRequest;
 import com.trackberry.client.model.MarkShipmentArrivedRequest;
 import com.trackberry.client.model.RecordCfsReleaseRequest;
 import com.trackberry.client.model.RecordErpExportRequest;
 import com.trackberry.client.model.ReportErpImportFailedRequest;
+import com.trackberry.client.model.ReserveShipmentForErpRequest;
 import com.trackberry.client.model.Shipment;
 import com.trackberry.client.model.ShipmentLabels;
 import com.trackberry.client.model.StartShipmentTracking200Response;
@@ -2609,7 +2611,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param apiRequest {@link APIRecordErpExportRequest}
    * @return ErpExport
    * @throws ApiException if fails to make API call
@@ -2620,7 +2622,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param apiRequest {@link APIRecordErpExportRequest}
    * @param headers Optional headers to include in the request
    * @return ErpExport
@@ -2640,7 +2642,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param apiRequest {@link APIRecordErpExportRequest}
    * @return ApiResponse&lt;ErpExport&gt;
    * @throws ApiException if fails to make API call
@@ -2651,7 +2653,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param apiRequest {@link APIRecordErpExportRequest}
    * @param headers Optional headers to include in the request
    * @return ApiResponse&lt;ErpExport&gt;
@@ -2667,7 +2669,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
    * @param recordErpExportRequest  (required)
    * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
@@ -2681,7 +2683,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
    * @param recordErpExportRequest  (required)
    * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
@@ -2697,7 +2699,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
    * @param recordErpExportRequest  (required)
    * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
@@ -2711,7 +2713,7 @@ public class ShipmentActionsApi {
 
   /**
    * Record that the ERP imported a shipment
-   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
+   * Use this when an ERP integration has imported a shipment, to mark it exported as downloading the ERP file does in the app (the format shows as \&quot;API (ERP integration)\&quot;). Only a shipment that is &#x60;ready&#x60; or &#x60;changed_since_export&#x60; is recorded; one that is already &#x60;exported&#x60; is the same answer and records nothing, so a retry is safe. A shipment that still needs review is a 400 &#x60;erp_not_ready&#x60;, the message names what holds it back. When that is lines without article numbers, it also names the first of them by its &#x60;packing_line_id&#x60;, container, pallet and line, and how to fix it: map the line&#39;s article with &#x60;map_packing_line_article&#x60; (or, in an ERP sandbox, run the &#x60;sub_article_mapping&#x60; simulation). One that is &#x60;erp_failed&#x60; is recorded too when nothing else holds it back, and its open import errors are resolved as &#x60;imported&#x60;: the import went through after all. &#x60;figures_version&#x60; is required: the one &#x60;get_erp_consignment&#x60; gave with the figures the ERP imported (missing, a 400 &#x60;figures_version_required&#x60;). Trackberry records those figures as what the ERP holds. When they are still the shipment&#39;s, it becomes &#x60;exported&#x60; as described above. When they changed between the read and this call, the import is recorded all the same, since the ERP has its record, but the shipment is &#x60;changed_since_export&#x60; and &#x60;changes_since_export&#x60; lists what changed since the ERP&#39;s read: read the consignment again, apply the changes and record the export again with the new version. Sending that same older version again is the same answer. A version that &#x60;get_erp_consignment&#x60; never gave for this shipment, or last gave more than 30 days ago, is a 400 &#x60;unknown_figures_version&#x60; and nothing is recorded. The optional &#x60;erp_reference&#x60; is the ERP&#39;s own reference for the shipment; it is set as &#x60;PATCH /shipments/{id}&#x60; would, with its own audit entry, and a missing key leaves the reference alone. With &#x60;reservation_id&#x60;, your reservation of the shipment (&#x60;reserve_shipment_for_erp&#x60;) ends as &#x60;exported&#x60;; without it, or with one that is not open, no reservation changes and the import is recorded all the same. &#x60;reservation&#x60; in the answer is the one still open: when it is not yours, somebody else is entering the shipment too. Any member who can write may record it. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_exported&#x60;, made through the API. Editing a shipment never marks it exported: only this does. Unlike the file downloads, it does not require a packing list or invoice lines.
    * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
    * @param recordErpExportRequest  (required)
    * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
@@ -3141,6 +3143,270 @@ public class ShipmentActionsApi {
       }
       public APIRefreshShipmentTrackingRequest build() {
         return new APIRefreshShipmentTrackingRequest(this);
+      }
+    }
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param apiRequest {@link APIReleaseErpReservationRequest}
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation releaseErpReservation(APIReleaseErpReservationRequest apiRequest) throws ApiException {
+    return releaseErpReservation(apiRequest, null);
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param apiRequest {@link APIReleaseErpReservationRequest}
+   * @param headers Optional headers to include in the request
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation releaseErpReservation(APIReleaseErpReservationRequest apiRequest, Map<String, String> headers) throws ApiException {
+    @jakarta.annotation.Nonnull
+    String shipmentId = apiRequest.shipmentId();
+    @jakarta.annotation.Nonnull
+    String reservationId = apiRequest.reservationId();
+    @jakarta.annotation.Nullable
+    String trackberryVersion = apiRequest.trackberryVersion();
+    @jakarta.annotation.Nullable
+    String idempotencyKey = apiRequest.idempotencyKey();
+    return releaseErpReservation(shipmentId, reservationId, trackberryVersion, idempotencyKey, headers);
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param apiRequest {@link APIReleaseErpReservationRequest}
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> releaseErpReservationWithHttpInfo(APIReleaseErpReservationRequest apiRequest) throws ApiException {
+    return releaseErpReservationWithHttpInfo(apiRequest, null);
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param apiRequest {@link APIReleaseErpReservationRequest}
+   * @param headers Optional headers to include in the request
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> releaseErpReservationWithHttpInfo(APIReleaseErpReservationRequest apiRequest, Map<String, String> headers) throws ApiException {
+    String shipmentId = apiRequest.shipmentId();
+    String reservationId = apiRequest.reservationId();
+    String trackberryVersion = apiRequest.trackberryVersion();
+    String idempotencyKey = apiRequest.idempotencyKey();
+    return releaseErpReservationWithHttpInfo(shipmentId, reservationId, trackberryVersion, idempotencyKey, headers);
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reservationId The reservation&#39;s id (&#x60;erv_&#x60; prefix), as &#x60;reserve_shipment_for_erp&#x60; or &#x60;get_erp_consignment&#x60; gave it. (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation releaseErpReservation(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull String reservationId, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey) throws ApiException {
+    return releaseErpReservation(shipmentId, reservationId, trackberryVersion, idempotencyKey, null);
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reservationId The reservation&#39;s id (&#x60;erv_&#x60; prefix), as &#x60;reserve_shipment_for_erp&#x60; or &#x60;get_erp_consignment&#x60; gave it. (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @param headers Optional headers to include in the request
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation releaseErpReservation(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull String reservationId, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey, Map<String, String> headers) throws ApiException {
+    ApiResponse<ErpReservation> localVarResponse = releaseErpReservationWithHttpInfo(shipmentId, reservationId, trackberryVersion, idempotencyKey, headers);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reservationId The reservation&#39;s id (&#x60;erv_&#x60; prefix), as &#x60;reserve_shipment_for_erp&#x60; or &#x60;get_erp_consignment&#x60; gave it. (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> releaseErpReservationWithHttpInfo(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull String reservationId, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey) throws ApiException {
+    return releaseErpReservationWithHttpInfo(shipmentId, reservationId, trackberryVersion, idempotencyKey, null);
+  }
+
+  /**
+   * Release a shipment that was set aside for the ERP
+   * Use this when a shipment you reserved is not in the ERP and will not be entered now: the person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it when the ERP may have saved the record: look first, since releasing lets the shipment be entered again. After &#x60;record_erp_export&#x60; there is nothing to release. Safe to repeat: a reservation already released is the same answer, and one somebody else took since is not touched. Any member who can write may release any reservation of the shipment. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reservation_released&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reservationId The reservation&#39;s id (&#x60;erv_&#x60; prefix), as &#x60;reserve_shipment_for_erp&#x60; or &#x60;get_erp_consignment&#x60; gave it. (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @param headers Optional headers to include in the request
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> releaseErpReservationWithHttpInfo(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull String reservationId, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey, Map<String, String> headers) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = releaseErpReservationRequestBuilder(shipmentId, reservationId, trackberryVersion, idempotencyKey, headers);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      InputStream localVarResponseBody = null;
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("releaseErpReservation", localVarResponse);
+        }
+        localVarResponseBody = ApiClient.getResponseBody(localVarResponse);
+        if (localVarResponseBody == null) {
+          return new ApiResponse<ErpReservation>(
+              localVarResponse.statusCode(),
+              localVarResponse.headers().map(),
+              null
+          );
+        }
+
+        
+        
+        String responseBody = new String(localVarResponseBody.readAllBytes());
+        ErpReservation responseValue = responseBody.isBlank()? null: memberVarObjectMapper.readValue(responseBody, new TypeReference<ErpReservation>() {});
+        
+
+        return new ApiResponse<ErpReservation>(
+            localVarResponse.statusCode(),
+            localVarResponse.headers().map(),
+            responseValue
+        );
+      } finally {
+        if (localVarResponseBody != null) {
+          localVarResponseBody.close();
+        }
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder releaseErpReservationRequestBuilder(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull String reservationId, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey, Map<String, String> headers) throws ApiException {
+    // verify the required parameter 'shipmentId' is set
+    if (shipmentId == null) {
+      throw new ApiException(400, "Missing the required parameter 'shipmentId' when calling releaseErpReservation");
+    }
+    // verify the required parameter 'reservationId' is set
+    if (reservationId == null) {
+      throw new ApiException(400, "Missing the required parameter 'reservationId' when calling releaseErpReservation");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/shipments/{shipment_id}/erp_reservations/{reservation_id}"
+        .replace("{shipment_id}", ApiClient.urlEncode(shipmentId.toString()))
+        .replace("{reservation_id}", ApiClient.urlEncode(reservationId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (trackberryVersion != null) {
+      localVarRequestBuilder.header("Trackberry-Version", trackberryVersion.toString());
+    }
+    if (idempotencyKey != null) {
+      localVarRequestBuilder.header("Idempotency-Key", idempotencyKey.toString());
+    }
+    localVarRequestBuilder.header("Accept", "application/json");
+
+    localVarRequestBuilder.method("DELETE", HttpRequest.BodyPublishers.noBody());
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    // Add custom headers if provided
+    localVarRequestBuilder = HttpRequestBuilderExtensions.withAdditionalHeaders(localVarRequestBuilder, headers);
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+
+
+  public static final class APIReleaseErpReservationRequest {
+    @jakarta.annotation.Nonnull
+    private String shipmentId; // The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+    @jakarta.annotation.Nonnull
+    private String reservationId; // The reservation&#39;s id (&#x60;erv_&#x60; prefix), as &#x60;reserve_shipment_for_erp&#x60; or &#x60;get_erp_consignment&#x60; gave it. (required)
+    @jakarta.annotation.Nullable
+    private String trackberryVersion; // The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+    @jakarta.annotation.Nullable
+    private String idempotencyKey; // Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+
+    private APIReleaseErpReservationRequest(Builder builder) {
+      this.shipmentId = builder.shipmentId;
+      this.reservationId = builder.reservationId;
+      this.trackberryVersion = builder.trackberryVersion;
+      this.idempotencyKey = builder.idempotencyKey;
+    }
+    @jakarta.annotation.Nonnull
+    public String shipmentId() {
+      return shipmentId;
+    }
+    @jakarta.annotation.Nonnull
+    public String reservationId() {
+      return reservationId;
+    }
+    @jakarta.annotation.Nullable
+    public String trackberryVersion() {
+      return trackberryVersion;
+    }
+    @jakarta.annotation.Nullable
+    public String idempotencyKey() {
+      return idempotencyKey;
+    }
+    public static Builder newBuilder() {
+      return new Builder();
+    }
+
+    public static class Builder {
+      private String shipmentId;
+      private String reservationId;
+      private String trackberryVersion;
+      private String idempotencyKey;
+
+      public Builder shipmentId(@jakarta.annotation.Nonnull String shipmentId) {
+        this.shipmentId = shipmentId;
+        return this;
+      }
+      public Builder reservationId(@jakarta.annotation.Nonnull String reservationId) {
+        this.reservationId = reservationId;
+        return this;
+      }
+      public Builder trackberryVersion(@jakarta.annotation.Nullable String trackberryVersion) {
+        this.trackberryVersion = trackberryVersion;
+        return this;
+      }
+      public Builder idempotencyKey(@jakarta.annotation.Nullable String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
+        return this;
+      }
+      public APIReleaseErpReservationRequest build() {
+        return new APIReleaseErpReservationRequest(this);
       }
     }
   }
@@ -3914,6 +4180,275 @@ public class ShipmentActionsApi {
       }
       public APIReportErpImportFailedRequest build() {
         return new APIReportErpImportFailedRequest(this);
+      }
+    }
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param apiRequest {@link APIReserveShipmentForErpRequest}
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation reserveShipmentForErp(APIReserveShipmentForErpRequest apiRequest) throws ApiException {
+    return reserveShipmentForErp(apiRequest, null);
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param apiRequest {@link APIReserveShipmentForErpRequest}
+   * @param headers Optional headers to include in the request
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation reserveShipmentForErp(APIReserveShipmentForErpRequest apiRequest, Map<String, String> headers) throws ApiException {
+    @jakarta.annotation.Nonnull
+    String shipmentId = apiRequest.shipmentId();
+    @jakarta.annotation.Nonnull
+    ReserveShipmentForErpRequest reserveShipmentForErpRequest = apiRequest.reserveShipmentForErpRequest();
+    @jakarta.annotation.Nullable
+    String trackberryVersion = apiRequest.trackberryVersion();
+    @jakarta.annotation.Nullable
+    String idempotencyKey = apiRequest.idempotencyKey();
+    return reserveShipmentForErp(shipmentId, reserveShipmentForErpRequest, trackberryVersion, idempotencyKey, headers);
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param apiRequest {@link APIReserveShipmentForErpRequest}
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> reserveShipmentForErpWithHttpInfo(APIReserveShipmentForErpRequest apiRequest) throws ApiException {
+    return reserveShipmentForErpWithHttpInfo(apiRequest, null);
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param apiRequest {@link APIReserveShipmentForErpRequest}
+   * @param headers Optional headers to include in the request
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> reserveShipmentForErpWithHttpInfo(APIReserveShipmentForErpRequest apiRequest, Map<String, String> headers) throws ApiException {
+    String shipmentId = apiRequest.shipmentId();
+    ReserveShipmentForErpRequest reserveShipmentForErpRequest = apiRequest.reserveShipmentForErpRequest();
+    String trackberryVersion = apiRequest.trackberryVersion();
+    String idempotencyKey = apiRequest.idempotencyKey();
+    return reserveShipmentForErpWithHttpInfo(shipmentId, reserveShipmentForErpRequest, trackberryVersion, idempotencyKey, headers);
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reserveShipmentForErpRequest  (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation reserveShipmentForErp(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull ReserveShipmentForErpRequest reserveShipmentForErpRequest, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey) throws ApiException {
+    return reserveShipmentForErp(shipmentId, reserveShipmentForErpRequest, trackberryVersion, idempotencyKey, null);
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reserveShipmentForErpRequest  (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @param headers Optional headers to include in the request
+   * @return ErpReservation
+   * @throws ApiException if fails to make API call
+   */
+  public ErpReservation reserveShipmentForErp(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull ReserveShipmentForErpRequest reserveShipmentForErpRequest, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey, Map<String, String> headers) throws ApiException {
+    ApiResponse<ErpReservation> localVarResponse = reserveShipmentForErpWithHttpInfo(shipmentId, reserveShipmentForErpRequest, trackberryVersion, idempotencyKey, headers);
+    return localVarResponse.getData();
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reserveShipmentForErpRequest  (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> reserveShipmentForErpWithHttpInfo(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull ReserveShipmentForErpRequest reserveShipmentForErpRequest, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey) throws ApiException {
+    return reserveShipmentForErpWithHttpInfo(shipmentId, reserveShipmentForErpRequest, trackberryVersion, idempotencyKey, null);
+  }
+
+  /**
+   * Set a shipment aside before entering it in the ERP
+   * Use this when more than one computer, server or person could enter the same shipment in the ERP. Reserve it first; only the caller that gets the 201 enters it. Then read &#x60;get_erp_consignment&#x60;: its &#x60;reservation.id&#x60; must be yours, and its &#x60;review_status&#x60; and &#x60;exported_at&#x60; say whether to create a record or update one. Read it again just before saving, and do not save when the reservation is not yours any more (a person can release it), when somebody else recorded an export meanwhile, or when &#x60;figures_version&#x60; changed. Write to the ERP, then call &#x60;record_erp_export&#x60; with the &#x60;reservation_id&#x60;, which ends the reservation. When the ERP does not have the shipment after all, call &#x60;release_erp_reservation&#x60;; &#x60;report_erp_import_failed&#x60; does not release it. When you do not know whether the ERP saved the record, keep the reservation until somebody has looked. It never expires, for that reason: a person can release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot be downloaded in Trackberry either. Reserving is optional, and &#x60;record_erp_export&#x60; works without it. Refusals, each a 400: &#x60;already_reserved&#x60; when somebody has the shipment, you included (the message names the holder); &#x60;already_exported&#x60; when the ERP has it as it is now; &#x60;erp_not_ready&#x60; when an import of it could not be recorded now, for the reasons &#x60;record_erp_export&#x60; gives. A shipment that is &#x60;erp_failed&#x60; can be reserved, to try it again. Send a new &#x60;Idempotency-Key&#x60; for each attempt, and the same one only to repeat a call whose answer was lost: it gives the first answer again while that reservation is open, and a 400 &#x60;reservation_ended&#x60; once it is not. When a shipment is merged into another, the open reservation goes with it and calls naming the old shipment are a 404: a person then settles it on the shipment page. When it is split, the new shipments are reserved for the same holder, and a person releases them. Any member who can write. Needs the &#x60;write&#x60; scope. Recorded in the audit log as &#x60;shipment.erp_reserved&#x60;.
+   * @param shipmentId The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+   * @param reserveShipmentForErpRequest  (required)
+   * @param trackberryVersion The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+   * @param idempotencyKey Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+   * @param headers Optional headers to include in the request
+   * @return ApiResponse&lt;ErpReservation&gt;
+   * @throws ApiException if fails to make API call
+   */
+  public ApiResponse<ErpReservation> reserveShipmentForErpWithHttpInfo(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull ReserveShipmentForErpRequest reserveShipmentForErpRequest, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey, Map<String, String> headers) throws ApiException {
+    HttpRequest.Builder localVarRequestBuilder = reserveShipmentForErpRequestBuilder(shipmentId, reserveShipmentForErpRequest, trackberryVersion, idempotencyKey, headers);
+    try {
+      HttpResponse<InputStream> localVarResponse = memberVarHttpClient.send(
+          localVarRequestBuilder.build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+      if (memberVarResponseInterceptor != null) {
+        memberVarResponseInterceptor.accept(localVarResponse);
+      }
+      InputStream localVarResponseBody = null;
+      try {
+        if (localVarResponse.statusCode()/ 100 != 2) {
+          throw getApiException("reserveShipmentForErp", localVarResponse);
+        }
+        localVarResponseBody = ApiClient.getResponseBody(localVarResponse);
+        if (localVarResponseBody == null) {
+          return new ApiResponse<ErpReservation>(
+              localVarResponse.statusCode(),
+              localVarResponse.headers().map(),
+              null
+          );
+        }
+
+        
+        
+        String responseBody = new String(localVarResponseBody.readAllBytes());
+        ErpReservation responseValue = responseBody.isBlank()? null: memberVarObjectMapper.readValue(responseBody, new TypeReference<ErpReservation>() {});
+        
+
+        return new ApiResponse<ErpReservation>(
+            localVarResponse.statusCode(),
+            localVarResponse.headers().map(),
+            responseValue
+        );
+      } finally {
+        if (localVarResponseBody != null) {
+          localVarResponseBody.close();
+        }
+      }
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(e);
+    }
+  }
+
+  private HttpRequest.Builder reserveShipmentForErpRequestBuilder(@jakarta.annotation.Nonnull String shipmentId, @jakarta.annotation.Nonnull ReserveShipmentForErpRequest reserveShipmentForErpRequest, @jakarta.annotation.Nullable String trackberryVersion, @jakarta.annotation.Nullable String idempotencyKey, Map<String, String> headers) throws ApiException {
+    // verify the required parameter 'shipmentId' is set
+    if (shipmentId == null) {
+      throw new ApiException(400, "Missing the required parameter 'shipmentId' when calling reserveShipmentForErp");
+    }
+    // verify the required parameter 'reserveShipmentForErpRequest' is set
+    if (reserveShipmentForErpRequest == null) {
+      throw new ApiException(400, "Missing the required parameter 'reserveShipmentForErpRequest' when calling reserveShipmentForErp");
+    }
+
+    HttpRequest.Builder localVarRequestBuilder = HttpRequest.newBuilder();
+
+    String localVarPath = "/shipments/{shipment_id}/erp_reservations"
+        .replace("{shipment_id}", ApiClient.urlEncode(shipmentId.toString()));
+
+    localVarRequestBuilder.uri(URI.create(memberVarBaseUri + localVarPath));
+
+    if (trackberryVersion != null) {
+      localVarRequestBuilder.header("Trackberry-Version", trackberryVersion.toString());
+    }
+    if (idempotencyKey != null) {
+      localVarRequestBuilder.header("Idempotency-Key", idempotencyKey.toString());
+    }
+    localVarRequestBuilder.header("Content-Type", "application/json");
+    localVarRequestBuilder.header("Accept", "application/json");
+
+    try {
+      byte[] localVarPostBody = memberVarObjectMapper.writeValueAsBytes(reserveShipmentForErpRequest);
+      localVarRequestBuilder.method("POST", HttpRequest.BodyPublishers.ofByteArray(localVarPostBody));
+    } catch (IOException e) {
+      throw new ApiException(e);
+    }
+    if (memberVarReadTimeout != null) {
+      localVarRequestBuilder.timeout(memberVarReadTimeout);
+    }
+    // Add custom headers if provided
+    localVarRequestBuilder = HttpRequestBuilderExtensions.withAdditionalHeaders(localVarRequestBuilder, headers);
+    if (memberVarInterceptor != null) {
+      memberVarInterceptor.accept(localVarRequestBuilder);
+    }
+    return localVarRequestBuilder;
+  }
+
+
+  public static final class APIReserveShipmentForErpRequest {
+    @jakarta.annotation.Nonnull
+    private String shipmentId; // The shipment id (&#x60;shp_&#x60; prefix). An id from another organization, or with another prefix, is a 404. (required)
+    @jakarta.annotation.Nonnull
+    private ReserveShipmentForErpRequest reserveShipmentForErpRequest; //  (required)
+    @jakarta.annotation.Nullable
+    private String trackberryVersion; // The API version to build this response for, for example &#x60;2026-10-01&#x60;. Optional: without it the organization&#39;s pinned version is used (and the organization is pinned to the latest version on its first request without the header). Applies to this request only. An unpublished version is a 400 with code &#x60;invalid_version&#x60;. (optional)
+    @jakarta.annotation.Nullable
+    private String idempotencyKey; // Optional. A key you generate for this request, such as a UUID, so that retrying it after a timeout or a dropped connection does not do it twice. Send the same key with the same request when you retry. For 24 hours, a request with a key this token already used gets the first response again (same status and body) with the header &#x60;Idempotent-Replayed: true&#x60; and the first request&#39;s id in &#x60;Original-Request-Id&#x60;, and nothing is done again. The same key with a different request (another method, path, query, body, uploaded file or API version) is a 400 with code &#x60;idempotency_key_reused&#x60;; while the first request is still running it is a 409 with code &#x60;idempotency_key_in_progress&#x60;. Responses kept are the successes and the 4xx errors other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs again, and so does a 400 that asks you to send the same request again later (&#x60;confirmation_too_soon&#x60;). A response over 256 KB is not kept, and a retry gets a 409 with code &#x60;idempotency_response_too_large&#x60;: read the object instead. Keys belong to the token: another token&#39;s key never matches. 1 to 255 printable ASCII characters without spaces, otherwise a 400 with code &#x60;invalid_parameter&#x60;. (optional)
+
+    private APIReserveShipmentForErpRequest(Builder builder) {
+      this.shipmentId = builder.shipmentId;
+      this.reserveShipmentForErpRequest = builder.reserveShipmentForErpRequest;
+      this.trackberryVersion = builder.trackberryVersion;
+      this.idempotencyKey = builder.idempotencyKey;
+    }
+    @jakarta.annotation.Nonnull
+    public String shipmentId() {
+      return shipmentId;
+    }
+    @jakarta.annotation.Nonnull
+    public ReserveShipmentForErpRequest reserveShipmentForErpRequest() {
+      return reserveShipmentForErpRequest;
+    }
+    @jakarta.annotation.Nullable
+    public String trackberryVersion() {
+      return trackberryVersion;
+    }
+    @jakarta.annotation.Nullable
+    public String idempotencyKey() {
+      return idempotencyKey;
+    }
+    public static Builder newBuilder() {
+      return new Builder();
+    }
+
+    public static class Builder {
+      private String shipmentId;
+      private ReserveShipmentForErpRequest reserveShipmentForErpRequest;
+      private String trackberryVersion;
+      private String idempotencyKey;
+
+      public Builder shipmentId(@jakarta.annotation.Nonnull String shipmentId) {
+        this.shipmentId = shipmentId;
+        return this;
+      }
+      public Builder reserveShipmentForErpRequest(@jakarta.annotation.Nonnull ReserveShipmentForErpRequest reserveShipmentForErpRequest) {
+        this.reserveShipmentForErpRequest = reserveShipmentForErpRequest;
+        return this;
+      }
+      public Builder trackberryVersion(@jakarta.annotation.Nullable String trackberryVersion) {
+        this.trackberryVersion = trackberryVersion;
+        return this;
+      }
+      public Builder idempotencyKey(@jakarta.annotation.Nullable String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
+        return this;
+      }
+      public APIReserveShipmentForErpRequest build() {
+        return new APIReserveShipmentForErpRequest(this);
       }
     }
   }

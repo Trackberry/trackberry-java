@@ -92,7 +92,32 @@ ErpExport export = trackberry.shipmentActions().recordErpExport(
         .build());
 ```
 
-A complete sync loop (polling, validation errors, changes after import, dates, restarts) is in [examples/erp-worker](examples/erp-worker): a standalone Maven project you can run against an ERP sandbox and copy.
+### Reserve a shipment first
+
+If the import runs in more than one place, reserve the shipment before you read its consignment. Only the caller that gets an answer enters it. The others get an `InvalidRequestException`: `already_reserved` while somebody has it, `already_exported` once the import is recorded. Do not enter the shipment on any error.
+
+```java
+ErpReservation reservation = trackberry.shipmentActions().reserveShipmentForErp(
+    ShipmentActionsApi.APIReserveShipmentForErpRequest.newBuilder()
+        .shipmentId("shp_812")
+        .reserveShipmentForErpRequest(new ReserveShipmentForErpRequest().holder("OFFICE-PC-2"))
+        .idempotencyKey(attemptKey)  // a new UUID for this attempt, stored before the call
+        .build());
+```
+
+Then:
+
+1. Read the consignment. `getReservation()` must have your reservation's id, and its review status and exported date say whether to create a record in the ERP or update one.
+2. Read it again just before saving. Do not save when the reservation is not yours any more (a person can release it in Trackberry), when somebody else recorded an export, or when the figures version changed.
+3. Save in the ERP and record the export with `.reservationId(reservation.getId())`, which ends the reservation. If the export's answer still has a reservation, somebody else is entering the shipment too.
+
+When the ERP does not have the shipment after all, call `releaseErpReservation`. When you do not know whether the ERP saved it, keep the reservation until somebody has looked: it does not run out.
+
+Make a new idempotency key for each attempt, store it before the call, and send it again only to repeat a call whose answer was lost, for example after a crash. Without it, the next run is refused with `already_reserved` by its own reservation. Never build the key from the shipment: two computers with the same key would both get an answer. When a repeat is refused with `reservation_ended`, look in the ERP before you reserve again with a new key.
+
+### Examples and other sections
+
+A complete sync loop (polling, validation errors, changes after import, dates, restarts) is in [examples/erp-worker](examples/erp-worker): a standalone Maven project you can run against an ERP sandbox and copy. It does not reserve shipments: run one copy of it, or add the reservation.
 
 Every API section has an accessor named after it: `shipments()`, `shipmentActions()`, `documents()`, `companies()`, `alertsAndChecks()`, `webhooks()`, and so on. Method names are the operation ids of the [API reference](https://trackberry.com/learn/docs/guides/api) in camelCase (`list_shipments` is `listShipments`). Each method has a request-object form (shown above), a form with positional arguments, and a `...WithHttpInfo` variant that also returns the status and headers.
 

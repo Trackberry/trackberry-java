@@ -42,6 +42,7 @@ import com.trackberry.client.ApiClient;
   ShareLink.JSON_PROPERTY_OBJECT,
   ShareLink.JSON_PROPERTY_ID,
   ShareLink.JSON_PROPERTY_SHIPMENT_ID,
+  ShareLink.JSON_PROPERTY_AUDIENCE,
   ShareLink.JSON_PROPERTY_CUSTOMER_REFERENCE,
   ShareLink.JSON_PROPERTY_LABEL,
   ShareLink.JSON_PROPERTY_URL,
@@ -98,6 +99,47 @@ public class ShareLink {
   public static final String JSON_PROPERTY_SHIPMENT_ID = "shipment_id";
   @jakarta.annotation.Nonnull
   private String shipmentId;
+
+  /**
+   * Who the link is for. A &#x60;trucker&#x60; link also shows the warehouse&#39;s address, receiving hours and delivery instructions, and lists no documents. Trucker links are made in Trackberry; the API makes customer links.
+   */
+  public enum AudienceEnum {
+    CUSTOMER(String.valueOf("customer")),
+    
+    TRUCKER(String.valueOf("trucker")),
+    
+    UNKNOWN_DEFAULT_OPEN_API(String.valueOf("unknown_default_open_api"));
+
+    private String value;
+
+    AudienceEnum(String value) {
+      this.value = value;
+    }
+
+    @JsonValue
+    public String getValue() {
+      return value;
+    }
+
+    @Override
+    public String toString() {
+      return String.valueOf(value);
+    }
+
+    @JsonCreator
+    public static AudienceEnum fromValue(String value) {
+      for (AudienceEnum b : AudienceEnum.values()) {
+        if (b.value.equals(value)) {
+          return b;
+        }
+      }
+      return UNKNOWN_DEFAULT_OPEN_API;
+    }
+  }
+
+  public static final String JSON_PROPERTY_AUDIENCE = "audience";
+  @jakarta.annotation.Nonnull
+  private AudienceEnum audience;
 
   public static final String JSON_PROPERTY_CUSTOMER_REFERENCE = "customer_reference";
   @jakarta.annotation.Nonnull
@@ -199,6 +241,30 @@ public class ShareLink {
   @JsonInclude(value = JsonInclude.Include.ALWAYS)
   public void setShipmentId(@jakarta.annotation.Nonnull String shipmentId) {
     this.shipmentId = shipmentId;
+  }
+
+
+  public ShareLink audience(@jakarta.annotation.Nonnull AudienceEnum audience) {
+    this.audience = audience;
+    return this;
+  }
+
+  /**
+   * Who the link is for. A &#x60;trucker&#x60; link also shows the warehouse&#39;s address, receiving hours and delivery instructions, and lists no documents. Trucker links are made in Trackberry; the API makes customer links.
+   * @return audience
+   */
+  @jakarta.annotation.Nonnull
+  @JsonProperty(value = JSON_PROPERTY_AUDIENCE, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public AudienceEnum getAudience() {
+    return audience;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_AUDIENCE, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setAudience(@jakarta.annotation.Nonnull AudienceEnum audience) {
+    this.audience = audience;
   }
 
 
@@ -428,6 +494,7 @@ public class ShareLink {
     return Objects.equals(this._object, shareLink._object) &&
         Objects.equals(this.id, shareLink.id) &&
         Objects.equals(this.shipmentId, shareLink.shipmentId) &&
+        Objects.equals(this.audience, shareLink.audience) &&
         Objects.equals(this.customerReference, shareLink.customerReference) &&
         Objects.equals(this.label, shareLink.label) &&
         Objects.equals(this.url, shareLink.url) &&
@@ -440,7 +507,7 @@ public class ShareLink {
 
   @Override
   public int hashCode() {
-    return Objects.hash(_object, id, shipmentId, customerReference, label, url, active, automation, revokedAt, createdAt, additionalProperties);
+    return Objects.hash(_object, id, shipmentId, audience, customerReference, label, url, active, automation, revokedAt, createdAt, additionalProperties);
   }
 
   @Override
@@ -450,6 +517,7 @@ public class ShareLink {
     sb.append("    _object: ").append(toIndentedString(_object)).append("\n");
     sb.append("    id: ").append(toIndentedString(id)).append("\n");
     sb.append("    shipmentId: ").append(toIndentedString(shipmentId)).append("\n");
+    sb.append("    audience: ").append(toIndentedString(audience)).append("\n");
     sb.append("    customerReference: ").append(toIndentedString(customerReference)).append("\n");
     sb.append("    label: ").append(toIndentedString(label)).append("\n");
     sb.append("    url: ").append(toIndentedString(url)).append("\n");
@@ -515,6 +583,11 @@ public class ShareLink {
     // add `shipment_id` to the URL query string
     if (getShipmentId() != null) {
       joiner.add(String.format(java.util.Locale.ROOT, "%sshipment_id%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getShipmentId()))));
+    }
+
+    // add `audience` to the URL query string
+    if (getAudience() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%saudience%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getAudience()))));
     }
 
     // add `customer_reference` to the URL query string
