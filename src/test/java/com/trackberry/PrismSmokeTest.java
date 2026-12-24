@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,7 +16,9 @@ import com.trackberry.client.model.Document;
 import com.trackberry.client.model.ErpConsignment;
 import com.trackberry.client.model.ErpConsignmentLine;
 import com.trackberry.client.model.ErpExport;
+import com.trackberry.client.model.ErpReservation;
 import com.trackberry.client.model.RecordErpExportRequest;
+import com.trackberry.client.model.ReserveShipmentForErpRequest;
 import com.trackberry.client.model.Shipment;
 import com.trackberry.client.model.ShipmentList;
 import java.io.File;
@@ -91,10 +94,29 @@ class PrismSmokeTest {
     ApiResponse<ErpExport> response = trackberry.shipmentActions().recordErpExportWithHttpInfo(
         ShipmentActionsApi.APIRecordErpExportRequest.newBuilder()
             .shipmentId("shp_812")
-            .recordErpExportRequest(new RecordErpExportRequest().figuresVersion("fv_example"))
+            .recordErpExportRequest(new RecordErpExportRequest().figuresVersion("fv_example").reservationId("erv_31"))
             .build());
     assertEquals(2, response.getStatusCode() / 100);
     assertNotNull(response.getData().getReviewStatus());
+  }
+
+  @Test
+  void reserveAShipmentAndReleaseIt() throws Exception {
+    ErpReservation reservation = trackberry.shipmentActions().reserveShipmentForErp(
+        ShipmentActionsApi.APIReserveShipmentForErpRequest.newBuilder()
+            .shipmentId("shp_812")
+            .reserveShipmentForErpRequest(new ReserveShipmentForErpRequest().holder("OFFICE-PC-2"))
+            .build());
+    assertEquals("erv_31", reservation.getId());
+    assertEquals("OFFICE-PC-2", reservation.getHolder());
+    assertNull(reservation.getReleasedAt());
+
+    ErpReservation released = trackberry.shipmentActions().releaseErpReservation(
+        ShipmentActionsApi.APIReleaseErpReservationRequest.newBuilder()
+            .shipmentId("shp_812")
+            .reservationId(reservation.getId())
+            .build());
+    assertEquals(ErpReservation.ReleaseReasonEnum.RELEASED, released.getReleaseReason());
   }
 
   @Test

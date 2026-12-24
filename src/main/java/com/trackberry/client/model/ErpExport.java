@@ -28,6 +28,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonTypeName;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.trackberry.client.model.ErpReservation;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
@@ -42,7 +43,8 @@ import com.trackberry.client.ApiClient;
   ErpExport.JSON_PROPERTY_SHIPMENT_ID,
   ErpExport.JSON_PROPERTY_ERP_REFERENCE,
   ErpExport.JSON_PROPERTY_EXPORTED_AT,
-  ErpExport.JSON_PROPERTY_REVIEW_STATUS
+  ErpExport.JSON_PROPERTY_REVIEW_STATUS,
+  ErpExport.JSON_PROPERTY_RESERVATION
 })
 @jakarta.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen", comments = "Generator version: 7.28.0")
 public class ErpExport {
@@ -100,6 +102,10 @@ public class ErpExport {
   public static final String JSON_PROPERTY_REVIEW_STATUS = "review_status";
   @jakarta.annotation.Nonnull
   private String reviewStatus;
+
+  public static final String JSON_PROPERTY_RESERVATION = "reservation";
+  @jakarta.annotation.Nullable
+  private ErpReservation reservation;
 
   public ErpExport() { 
   }
@@ -223,6 +229,30 @@ public class ErpExport {
     this.reviewStatus = reviewStatus;
   }
 
+
+  public ErpExport reservation(@jakarta.annotation.Nullable ErpReservation reservation) {
+    this.reservation = reservation;
+    return this;
+  }
+
+  /**
+   * The reservation of the shipment that is still open after this call. Null when there is none.
+   * @return reservation
+   */
+  @jakarta.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_RESERVATION, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public ErpReservation getReservation() {
+    return reservation;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_RESERVATION, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setReservation(@jakarta.annotation.Nullable ErpReservation reservation) {
+    this.reservation = reservation;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with
@@ -283,13 +313,14 @@ public class ErpExport {
         Objects.equals(this.shipmentId, erpExport.shipmentId) &&
         Objects.equals(this.erpReference, erpExport.erpReference) &&
         Objects.equals(this.exportedAt, erpExport.exportedAt) &&
-        Objects.equals(this.reviewStatus, erpExport.reviewStatus)&&
+        Objects.equals(this.reviewStatus, erpExport.reviewStatus) &&
+        Objects.equals(this.reservation, erpExport.reservation)&&
         Objects.equals(this.additionalProperties, erpExport.additionalProperties);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(_object, shipmentId, erpReference, exportedAt, reviewStatus, additionalProperties);
+    return Objects.hash(_object, shipmentId, erpReference, exportedAt, reviewStatus, reservation, additionalProperties);
   }
 
   @Override
@@ -301,6 +332,7 @@ public class ErpExport {
     sb.append("    erpReference: ").append(toIndentedString(erpReference)).append("\n");
     sb.append("    exportedAt: ").append(toIndentedString(exportedAt)).append("\n");
     sb.append("    reviewStatus: ").append(toIndentedString(reviewStatus)).append("\n");
+    sb.append("    reservation: ").append(toIndentedString(reservation)).append("\n");
     sb.append("    additionalProperties: ").append(toIndentedString(additionalProperties)).append("\n");
     sb.append("}");
     return sb.toString();
@@ -369,6 +401,11 @@ public class ErpExport {
     // add `review_status` to the URL query string
     if (getReviewStatus() != null) {
       joiner.add(String.format(java.util.Locale.ROOT, "%sreview_status%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getReviewStatus()))));
+    }
+
+    // add `reservation` to the URL query string
+    if (getReservation() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%sreservation%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getReservation()))));
     }
 
     return joiner.toString();

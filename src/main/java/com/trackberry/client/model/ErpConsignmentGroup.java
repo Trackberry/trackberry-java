@@ -577,7 +577,7 @@ public class ErpConsignmentGroup {
   }
 
   /**
-   * The brand or label printed on the box, as the packing list gives it.
+   * The brand or label printed on the box, in the spelling of the organization&#39;s brand list when that knows it, otherwise as the packing list gives it.
    * @return brand
    */
   @jakarta.annotation.Nullable

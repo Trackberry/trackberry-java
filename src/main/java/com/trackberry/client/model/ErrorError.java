@@ -103,6 +103,8 @@ public class ErrorError {
     
     ALREADY_REQUESTED(String.valueOf("already_requested")),
     
+    ALREADY_RESERVED(String.valueOf("already_reserved")),
+    
     ALREADY_RUNNING(String.valueOf("already_running")),
     
     ALREADY_SENT(String.valueOf("already_sent")),
@@ -324,6 +326,8 @@ public class ErrorError {
     REFERENCE_TAKEN(String.valueOf("reference_taken")),
     
     REFRESH_TOO_SOON(String.valueOf("refresh_too_soon")),
+    
+    RESERVATION_ENDED(String.valueOf("reservation_ended")),
     
     RESOURCE_MISSING(String.valueOf("resource_missing")),
     

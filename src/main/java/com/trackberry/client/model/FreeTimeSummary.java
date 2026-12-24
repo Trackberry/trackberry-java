@@ -32,6 +32,7 @@ import com.trackberry.client.model.ExpectedCosts;
 import com.trackberry.client.model.FreeTimeClock;
 import com.trackberry.client.model.FreeTimeSummaryCollectBySkippedInner;
 import com.trackberry.client.model.FreeTimeSummaryDaysOff;
+import com.trackberry.client.model.FreeTimeSummaryEmptyReturn;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -58,6 +59,7 @@ import com.trackberry.client.ApiClient;
   FreeTimeSummary.JSON_PROPERTY_COLLECT_BY_CALENDARS,
   FreeTimeSummary.JSON_PROPERTY_COLLECT_BY_SKIPPED,
   FreeTimeSummary.JSON_PROPERTY_DAYS_OFF,
+  FreeTimeSummary.JSON_PROPERTY_EMPTY_RETURN,
   FreeTimeSummary.JSON_PROPERTY_EXPECTED_COSTS
 })
 @jakarta.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen", comments = "Generator version: 7.28.0")
@@ -152,6 +154,10 @@ public class FreeTimeSummary {
   public static final String JSON_PROPERTY_DAYS_OFF = "days_off";
   @jakarta.annotation.Nullable
   private FreeTimeSummaryDaysOff daysOff;
+
+  public static final String JSON_PROPERTY_EMPTY_RETURN = "empty_return";
+  @jakarta.annotation.Nullable
+  private FreeTimeSummaryEmptyReturn emptyReturn;
 
   public static final String JSON_PROPERTY_EXPECTED_COSTS = "expected_costs";
   @jakarta.annotation.Nullable
@@ -528,6 +534,30 @@ public class FreeTimeSummary {
   }
 
 
+  public FreeTimeSummary emptyReturn(@jakarta.annotation.Nullable FreeTimeSummaryEmptyReturn emptyReturn) {
+    this.emptyReturn = emptyReturn;
+    return this;
+  }
+
+  /**
+   * Get emptyReturn
+   * @return emptyReturn
+   */
+  @jakarta.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_EMPTY_RETURN, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public FreeTimeSummaryEmptyReturn getEmptyReturn() {
+    return emptyReturn;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_EMPTY_RETURN, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setEmptyReturn(@jakarta.annotation.Nullable FreeTimeSummaryEmptyReturn emptyReturn) {
+    this.emptyReturn = emptyReturn;
+  }
+
+
   public FreeTimeSummary expectedCosts(@jakarta.annotation.Nullable ExpectedCosts expectedCosts) {
     this.expectedCosts = expectedCosts;
     return this;
@@ -621,13 +651,14 @@ public class FreeTimeSummary {
         Objects.equals(this.collectByCalendars, freeTimeSummary.collectByCalendars) &&
         Objects.equals(this.collectBySkipped, freeTimeSummary.collectBySkipped) &&
         Objects.equals(this.daysOff, freeTimeSummary.daysOff) &&
+        Objects.equals(this.emptyReturn, freeTimeSummary.emptyReturn) &&
         Objects.equals(this.expectedCosts, freeTimeSummary.expectedCosts)&&
         Objects.equals(this.additionalProperties, freeTimeSummary.additionalProperties);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(_object, shipmentId, shipmentReference, transportReference, atRisk, termsUnknown, demurrage, detention, activeClock, collectBy, collectByDaysLeft, collectByCalendars, collectBySkipped, daysOff, expectedCosts, additionalProperties);
+    return Objects.hash(_object, shipmentId, shipmentReference, transportReference, atRisk, termsUnknown, demurrage, detention, activeClock, collectBy, collectByDaysLeft, collectByCalendars, collectBySkipped, daysOff, emptyReturn, expectedCosts, additionalProperties);
   }
 
   @Override
@@ -648,6 +679,7 @@ public class FreeTimeSummary {
     sb.append("    collectByCalendars: ").append(toIndentedString(collectByCalendars)).append("\n");
     sb.append("    collectBySkipped: ").append(toIndentedString(collectBySkipped)).append("\n");
     sb.append("    daysOff: ").append(toIndentedString(daysOff)).append("\n");
+    sb.append("    emptyReturn: ").append(toIndentedString(emptyReturn)).append("\n");
     sb.append("    expectedCosts: ").append(toIndentedString(expectedCosts)).append("\n");
     sb.append("    additionalProperties: ").append(toIndentedString(additionalProperties)).append("\n");
     sb.append("}");
@@ -784,6 +816,11 @@ public class FreeTimeSummary {
     // add `days_off` to the URL query string
     if (getDaysOff() != null) {
       joiner.add(String.format(java.util.Locale.ROOT, "%sdays_off%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getDaysOff()))));
+    }
+
+    // add `empty_return` to the URL query string
+    if (getEmptyReturn() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%sempty_return%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getEmptyReturn()))));
     }
 
     // add `expected_costs` to the URL query string

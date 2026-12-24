@@ -42,7 +42,8 @@ import com.trackberry.client.ApiClient;
  */
 @JsonPropertyOrder({
   RecordErpExportRequest.JSON_PROPERTY_FIGURES_VERSION,
-  RecordErpExportRequest.JSON_PROPERTY_ERP_REFERENCE
+  RecordErpExportRequest.JSON_PROPERTY_ERP_REFERENCE,
+  RecordErpExportRequest.JSON_PROPERTY_RESERVATION_ID
 })
 @jakarta.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen", comments = "Generator version: 7.28.0")
 public class RecordErpExportRequest {
@@ -52,6 +53,9 @@ public class RecordErpExportRequest {
 
   public static final String JSON_PROPERTY_ERP_REFERENCE = "erp_reference";
   private JsonNullable<String> erpReference = JsonNullable.<String>undefined();
+
+  public static final String JSON_PROPERTY_RESERVATION_ID = "reservation_id";
+  private JsonNullable<String> reservationId = JsonNullable.<String>undefined();
 
   public RecordErpExportRequest() { 
   }
@@ -111,6 +115,38 @@ public class RecordErpExportRequest {
     this.erpReference = JsonNullable.<String>of(erpReference);
   }
 
+
+  public RecordErpExportRequest reservationId(@jakarta.annotation.Nullable String reservationId) {
+    this.reservationId = JsonNullable.<String>of(reservationId);
+    return this;
+  }
+
+  /**
+   * The id &#x60;reserve_shipment_for_erp&#x60; gave you (&#x60;erv_&#x60; prefix), when you reserved the shipment.
+   * @return reservationId
+   */
+  @jakarta.annotation.Nullable
+  @JsonIgnore
+  public String getReservationId() {
+        return reservationId.orElse(null);
+  }
+
+  @JsonProperty(value = JSON_PROPERTY_RESERVATION_ID, required = false)
+  @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
+
+  public JsonNullable<String> getReservationId_JsonNullable() {
+    return reservationId;
+  }
+  
+  @JsonProperty(JSON_PROPERTY_RESERVATION_ID)
+  public void setReservationId_JsonNullable(JsonNullable<String> reservationId) {
+    this.reservationId = reservationId;
+  }
+
+  public void setReservationId(@jakarta.annotation.Nullable String reservationId) {
+    this.reservationId = JsonNullable.<String>of(reservationId);
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with
@@ -168,7 +204,8 @@ public class RecordErpExportRequest {
     }
     RecordErpExportRequest recordErpExportRequest = (RecordErpExportRequest) o;
     return Objects.equals(this.figuresVersion, recordErpExportRequest.figuresVersion) &&
-        equalsNullable(this.erpReference, recordErpExportRequest.erpReference)&&
+        equalsNullable(this.erpReference, recordErpExportRequest.erpReference) &&
+        equalsNullable(this.reservationId, recordErpExportRequest.reservationId)&&
         Objects.equals(this.additionalProperties, recordErpExportRequest.additionalProperties);
   }
 
@@ -178,7 +215,7 @@ public class RecordErpExportRequest {
 
   @Override
   public int hashCode() {
-    return Objects.hash(figuresVersion, hashCodeNullable(erpReference), additionalProperties);
+    return Objects.hash(figuresVersion, hashCodeNullable(erpReference), hashCodeNullable(reservationId), additionalProperties);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -194,6 +231,7 @@ public class RecordErpExportRequest {
     sb.append("class RecordErpExportRequest {\n");
     sb.append("    figuresVersion: ").append(toIndentedString(figuresVersion)).append("\n");
     sb.append("    erpReference: ").append(toIndentedString(erpReference)).append("\n");
+    sb.append("    reservationId: ").append(toIndentedString(reservationId)).append("\n");
     sb.append("    additionalProperties: ").append(toIndentedString(additionalProperties)).append("\n");
     sb.append("}");
     return sb.toString();
@@ -247,6 +285,11 @@ public class RecordErpExportRequest {
     // add `erp_reference` to the URL query string
     if (getErpReference() != null) {
       joiner.add(String.format(java.util.Locale.ROOT, "%serp_reference%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getErpReference()))));
+    }
+
+    // add `reservation_id` to the URL query string
+    if (getReservationId() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%sreservation_id%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getReservationId()))));
     }
 
     return joiner.toString();

@@ -33,6 +33,7 @@ import com.trackberry.client.model.ErpConsignmentLinesInner;
 import com.trackberry.client.model.ErpConsignmentSupplierInvoicesInner;
 import com.trackberry.client.model.ErpConsignmentWarningsInner;
 import com.trackberry.client.model.ErpImportError;
+import com.trackberry.client.model.ErpReservation;
 import com.trackberry.client.model.ShipmentSupplier;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ import com.trackberry.client.ApiClient;
   ErpConsignment.JSON_PROPERTY_ERP_REFERENCE,
   ErpConsignment.JSON_PROPERTY_REVIEW_STATUS,
   ErpConsignment.JSON_PROPERTY_EXPORTED_AT,
+  ErpConsignment.JSON_PROPERTY_RESERVATION,
   ErpConsignment.JSON_PROPERTY_FIGURES_VERSION,
   ErpConsignment.JSON_PROPERTY_TRANSPORT_REFERENCE,
   ErpConsignment.JSON_PROPERTY_SUPPLIER,
@@ -121,6 +123,10 @@ public class ErpConsignment {
   public static final String JSON_PROPERTY_EXPORTED_AT = "exported_at";
   @jakarta.annotation.Nullable
   private OffsetDateTime exportedAt;
+
+  public static final String JSON_PROPERTY_RESERVATION = "reservation";
+  @jakarta.annotation.Nullable
+  private ErpReservation reservation;
 
   public static final String JSON_PROPERTY_FIGURES_VERSION = "figures_version";
   @jakarta.annotation.Nonnull
@@ -409,6 +415,30 @@ public class ErpConsignment {
   @JsonInclude(value = JsonInclude.Include.ALWAYS)
   public void setExportedAt(@jakarta.annotation.Nullable OffsetDateTime exportedAt) {
     this.exportedAt = exportedAt;
+  }
+
+
+  public ErpConsignment reservation(@jakarta.annotation.Nullable ErpReservation reservation) {
+    this.reservation = reservation;
+    return this;
+  }
+
+  /**
+   * Who is entering the shipment in the ERP right now (&#x60;reserve_shipment_for_erp&#x60;). Null when nobody is. Not part of &#x60;figures_version&#x60;.
+   * @return reservation
+   */
+  @jakarta.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_RESERVATION, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public ErpReservation getReservation() {
+    return reservation;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_RESERVATION, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setReservation(@jakarta.annotation.Nullable ErpReservation reservation) {
+    this.reservation = reservation;
   }
 
 
@@ -824,6 +854,7 @@ public class ErpConsignment {
         Objects.equals(this.erpReference, erpConsignment.erpReference) &&
         Objects.equals(this.reviewStatus, erpConsignment.reviewStatus) &&
         Objects.equals(this.exportedAt, erpConsignment.exportedAt) &&
+        Objects.equals(this.reservation, erpConsignment.reservation) &&
         Objects.equals(this.figuresVersion, erpConsignment.figuresVersion) &&
         Objects.equals(this.transportReference, erpConsignment.transportReference) &&
         Objects.equals(this.supplier, erpConsignment.supplier) &&
@@ -842,7 +873,7 @@ public class ErpConsignment {
 
   @Override
   public int hashCode() {
-    return Objects.hash(_object, shipmentId, erpReference, reviewStatus, exportedAt, figuresVersion, transportReference, supplier, dealType, dealTypeSource, supplierInvoices, originCountry, originCountryName, changesSinceExport, importErrors, warnings, grouping, lines, additionalProperties);
+    return Objects.hash(_object, shipmentId, erpReference, reviewStatus, exportedAt, reservation, figuresVersion, transportReference, supplier, dealType, dealTypeSource, supplierInvoices, originCountry, originCountryName, changesSinceExport, importErrors, warnings, grouping, lines, additionalProperties);
   }
 
   @Override
@@ -854,6 +885,7 @@ public class ErpConsignment {
     sb.append("    erpReference: ").append(toIndentedString(erpReference)).append("\n");
     sb.append("    reviewStatus: ").append(toIndentedString(reviewStatus)).append("\n");
     sb.append("    exportedAt: ").append(toIndentedString(exportedAt)).append("\n");
+    sb.append("    reservation: ").append(toIndentedString(reservation)).append("\n");
     sb.append("    figuresVersion: ").append(toIndentedString(figuresVersion)).append("\n");
     sb.append("    transportReference: ").append(toIndentedString(transportReference)).append("\n");
     sb.append("    supplier: ").append(toIndentedString(supplier)).append("\n");
@@ -935,6 +967,11 @@ public class ErpConsignment {
     // add `exported_at` to the URL query string
     if (getExportedAt() != null) {
       joiner.add(String.format(java.util.Locale.ROOT, "%sexported_at%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getExportedAt()))));
+    }
+
+    // add `reservation` to the URL query string
+    if (getReservation() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%sreservation%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getReservation()))));
     }
 
     // add `figures_version` to the URL query string

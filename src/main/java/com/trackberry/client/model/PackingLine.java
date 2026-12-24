@@ -396,7 +396,7 @@ public class PackingLine {
   }
 
   /**
-   * The brand or label printed on the packaging.
+   * The brand or label printed on the packaging, in the spelling of the organization&#39;s brand list when that knows it.
    * @return label
    */
   @jakarta.annotation.Nullable
