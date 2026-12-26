@@ -22,7 +22,7 @@
          tests against it with -Dtrackberry.version=<the SNAPSHOT>, so a change
          to the library that breaks the example fails the library's pull
          request. When a release ships, raise this default to it. -->
-    <trackberry.version>0.2.0</trackberry.version>
+    <trackberry.version>0.3.0</trackberry.version>
     <junit.version>6.1.3</junit.version>
   </properties>
 
