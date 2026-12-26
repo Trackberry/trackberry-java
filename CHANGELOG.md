@@ -2,7 +2,9 @@
 
 Releases follow [semantic versioning](https://semver.org): tag `v0.1.0` publishes `0.1.0` to Maven Central. Below 1.0, a minor version adds or changes generated code and a patch version only fixes; from 1.0, a major version is a breaking change or a new pinned API version. Each entry names the API version the release pins (`Trackberry-Version`); a release that moves the pin starts with "Breaking".
 
-## Unreleased
+## 0.3.0 (2026-12-26)
+
+Pins API version `2026-10-01` (the spec of the trackberry commit in `openapi/SOURCE`).
 
 - New: ERP reservations. `reserveShipmentForErp` sets a shipment aside before you enter it in the ERP, so that a second computer does not enter it too, and `releaseErpReservation` gives it back. `RecordErpExportRequest` takes a `reservationId`, which ends the reservation, and `ErpConsignment` and `ErpExport` have `getReservation()`, the one that is open. Reserving is optional.
 - Also regenerated from the API as it is now: a warehouse's receiving hours, time zone, delivery instructions, transit times and unloading mode, `empty_return` on the free time summary and `audience` on share links.
